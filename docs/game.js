@@ -258,15 +258,26 @@ function genMap() {
 // ======================================================================
 const cvs = document.getElementById('c');
 const ctx = cvs.getContext('2d');
-let sw = 0, sh = 0, dpr = 1;
+// sw/sh = área segura para la interfaz (sin notch); W0/H0 = pantalla completa
+let sw = 0, sh = 0, W0 = 0, H0 = 0, dpr = 1;
+const inset = { t: 0, r: 0, b: 0, l: 0 };
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-  sw = window.innerWidth; sh = window.innerHeight;
-  cvs.width = Math.round(sw * dpr); cvs.height = Math.round(sh * dpr);
-  cvs.style.width = sw + 'px'; cvs.style.height = sh + 'px';
+  W0 = window.innerWidth; H0 = window.innerHeight;
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of ['t', 'r', 'b', 'l']) inset[k] = Math.min(80, parseFloat(cs.getPropertyValue('--sa' + k)) || 0);
+  sw = W0 - inset.l - inset.r; sh = H0 - inset.t - inset.b;
+  cvs.width = Math.round(W0 * dpr); cvs.height = Math.round(H0 * dpr);
+  cvs.style.width = W0 + 'px'; cvs.style.height = H0 + 'px';
 }
 window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 250));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
 resize();
+function uiT() { ctx.setTransform(dpr, 0, 0, dpr, inset.l * dpr, inset.t * dpr); }
+const isPortraitPhone = () => touchMode && H0 > W0 && W0 < 700;
 
 const bg = document.createElement('canvas');
 bg.width = MW * TILE; bg.height = MH * TILE;
@@ -396,6 +407,15 @@ function ensureAudio() {
     else if (actx.state === 'suspended') actx.resume();
   } catch (e) { actx = null; }
 }
+// iOS solo habilita el audio dentro de un toque: se desbloquea con un sonido mudo
+function unlockAudio() {
+  ensureAudio();
+  if (!actx || actx._unlocked) return;
+  try { const b = actx.createBuffer(1, 1, 22050), s = actx.createBufferSource(); s.buffer = b; s.connect(actx.destination); s.start(0); actx._unlocked = true; } catch (e) { /* */ }
+}
+['touchend', 'click', 'keydown'].forEach(ev => window.addEventListener(ev, unlockAudio, { passive: true }));
+document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+['gesturestart', 'gesturechange', 'dblclick'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
 function beep(f = 660, d = 0.06, type = 'square', v = 0.035, delay = 0) {
   if (!actx) return;
   try {
@@ -511,9 +531,10 @@ window.addEventListener('blur', () => { input.keys = {}; input.joy = null; input
 cvs.addEventListener('pointerdown', e => {
   e.preventDefault(); ensureAudio();
   if (e.pointerType === 'touch') touchMode = true;
-  const x = e.clientX, y = e.clientY, b = btns();
-  if (touchMode && hyp(x - b.A.x, y - b.A.y) < b.A.r + 12) { input.aP = true; input.ptr.set(e.pointerId, 'A'); return; }
-  if (touchMode && hyp(x - b.B.x, y - b.B.y) < b.B.r + 12) { input.bP = true; input.ptr.set(e.pointerId, 'B'); return; }
+  const x = e.clientX - inset.l, y = e.clientY - inset.t, b = btns();
+  const ctl = touchMode && !(modal && (modal.type === 'title' || modal.type === 'final'));
+  if (ctl && hyp(x - b.A.x, y - b.A.y) < b.A.r + 12) { input.aP = true; input.ptr.set(e.pointerId, 'A'); return; }
+  if (ctl && hyp(x - b.B.x, y - b.B.y) < b.B.r + 12) { input.bP = true; input.ptr.set(e.pointerId, 'B'); return; }
   if (modal) {
     const hits = modal.hits || [];
     for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (inRect(x, y, h)) { sfx.blip(); h.fn(); return; } }
@@ -527,7 +548,7 @@ cvs.addEventListener('pointerdown', e => {
 cvs.addEventListener('pointermove', e => {
   const j = input.joy;
   if (j && j.id === e.pointerId) {
-    j.x = e.clientX; j.y = e.clientY;
+    j.x = e.clientX - inset.l; j.y = e.clientY - inset.t;
     const d = hyp(j.x - j.ox, j.y - j.oy);
     if (d > 60) { j.ox = j.x - (j.x - j.ox) * 60 / d; j.oy = j.y - (j.y - j.oy) * 60 / d; }
   }
@@ -1363,18 +1384,18 @@ function camUpdate(dt) {
   const tx = S.inTruck ? TR.x + Math.cos(TR.a) * TR.v * 0.35 : P.x;
   const ty = (S.inTruck ? TR.y + Math.sin(TR.a) * TR.v * 0.35 : P.y) - 10;
   cam.x += (tx - cam.x) * Math.min(1, dt * 6); cam.y += (ty - cam.y) * Math.min(1, dt * 6);
-  const vw = sw / cam.z, vh = sh / cam.z;
+  const vw = W0 / cam.z, vh = H0 / cam.z;
   cam.x = vw >= MW * TILE ? MW * TILE / 2 : clamp(cam.x, vw / 2, MW * TILE - vw / 2);
   cam.y = vh >= MH * TILE ? MH * TILE / 2 : clamp(cam.y, vh / 2, MH * TILE - vh / 2);
 }
 
 function renderWorld() {
   const z = cam.z;
-  const ox = Math.round((sw / 2 - cam.x * z) * dpr) / dpr, oy = Math.round((sh / 2 - cam.y * z) * dpr) / dpr;
+  const ox = Math.round((W0 / 2 - cam.x * z) * dpr) / dpr, oy = Math.round((H0 / 2 - cam.y * z) * dpr) / dpr;
   ctx.setTransform(dpr * z, 0, 0, dpr * z, ox * dpr, oy * dpr);
   ctx.imageSmoothingEnabled = false;
-  const vx0 = Math.max(0, Math.floor(cam.x - sw / 2 / z) - 2), vy0 = Math.max(0, Math.floor(cam.y - sh / 2 / z) - 2);
-  const vx1 = Math.min(MW * TILE, Math.ceil(cam.x + sw / 2 / z) + 2), vy1 = Math.min(MH * TILE, Math.ceil(cam.y + sh / 2 / z) + 2);
+  const vx0 = Math.max(0, Math.floor(cam.x - W0 / 2 / z) - 2), vy0 = Math.max(0, Math.floor(cam.y - H0 / 2 / z) - 2);
+  const vx1 = Math.min(MW * TILE, Math.ceil(cam.x + W0 / 2 / z) + 2), vy1 = Math.min(MH * TILE, Math.ceil(cam.y + H0 / 2 / z) + 2);
   ctx.drawImage(bg, vx0, vy0, vx1 - vx0, vy1 - vy0, vx0, vy0, vx1 - vx0, vy1 - vy0);
   const vis = (x, y, m = 80) => x > vx0 - m && x < vx1 + m && y > vy0 - m && y < vy1 + m;
 
@@ -1416,13 +1437,13 @@ function renderWorld() {
   // tinte de la tarde
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const late = clamp((S.min - (16 * 60 + 30)) / 90, 0, 1);
-  if (late > 0) { ctx.fillStyle = `rgba(255,110,40,${late * 0.18})`; ctx.fillRect(0, 0, sw, sh); }
+  if (late > 0) { ctx.fillStyle = `rgba(255,110,40,${late * 0.18})`; ctx.fillRect(0, 0, W0, H0); }
 }
 
-function worldToScreen(x, y) { return { x: (x - cam.x) * cam.z + sw / 2, y: (y - cam.y) * cam.z + sh / 2 }; }
+function worldToScreen(x, y) { return { x: (x - cam.x) * cam.z + W0 / 2 - inset.l, y: (y - cam.y) * cam.z + H0 / 2 - inset.t }; }
 
 function renderHUD() {
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  uiT();
   ctx.textBaseline = 'middle';
   // fecha y hora
   panel(8, 8, 172, 50, false);
@@ -1506,8 +1527,8 @@ function renderHUD() {
 }
 
 function renderControls() {
-  if (!touchMode) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!touchMode || (modal && (modal.type === 'title' || modal.type === 'final'))) return;
+  uiT();
   const b = btns();
   const held = new Set(input.ptr.values());
   const circ = (c, label, col, on) => {
@@ -1555,7 +1576,7 @@ function dialogBox(lines, who) {
   return { x: g.x, y, w: g.w, h };
 }
 function renderModal(m) {
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  uiT();
   m.hits = [];
   ctx.textBaseline = 'alphabetic';
   if (m.type === 'say') {
@@ -1602,7 +1623,7 @@ function renderModal(m) {
     if (m.scroll > 0) { scrollBtn(px + pw - 30, py - 14, true); m.hits.push({ x: px + pw - 50, y: py - 30, w: 50, h: 34, fn: () => { m.scroll--; m.idx = Math.min(m.idx, m.scroll + rows - 1); } }); }
     if (m.scroll + rows < m.options.length) { scrollBtn(px + pw - 30, py + ph + 2, false); m.hits.push({ x: px + pw - 50, y: py + ph - 14, w: 50, h: 30, fn: () => { m.scroll++; m.idx = Math.max(m.idx, m.scroll); } }); }
   } else if (m.type === 'wait') {
-    ctx.fillStyle = 'rgba(10,16,32,.55)'; ctx.fillRect(0, 0, sw, sh);
+    ctx.fillStyle = 'rgba(10,16,32,.55)'; ctx.fillRect(-inset.l, -inset.t, W0, H0);
     const w = Math.min(360, sw - 40), x = sw / 2 - w / 2, y = sh / 2 - 60;
     panel(x, y, w, 110);
     ctx.fillStyle = '#1d2333'; ctx.textAlign = 'center'; ctx.font = font(17);
@@ -1612,7 +1633,7 @@ function renderModal(m) {
     ctx.fillStyle = '#d6dfee'; rr(x + 20, y + 86, w - 40, 10, 5); ctx.fill();
     ctx.fillStyle = '#2ecc71'; rr(x + 20, y + 86, Math.max(10, (w - 40) * p), 10, 5); ctx.fill();
   } else if (m.type === 'mini') {
-    ctx.fillStyle = 'rgba(10,16,32,.55)'; ctx.fillRect(0, 0, sw, sh);
+    ctx.fillStyle = 'rgba(10,16,32,.55)'; ctx.fillRect(-inset.l, -inset.t, W0, H0);
     const w = Math.min(520, sw - 30), h = 190, x = sw / 2 - w / 2, y = sh / 2 - h / 2 - 20;
     panel(x, y, w, h);
     ctx.fillStyle = m.flash > 0 ? (m.flashOk ? '#1e8449' : '#c0392b') : '#1d2333';
@@ -1637,7 +1658,7 @@ function scrollBtn(x, y, up) {
   ctx.fill();
 }
 function renderBodega(m) {
-  ctx.fillStyle = 'rgba(10,16,32,.6)'; ctx.fillRect(0, 0, sw, sh);
+  ctx.fillStyle = 'rgba(10,16,32,.6)'; ctx.fillRect(-inset.l, -inset.t, W0, H0);
   const w = Math.min(640, sw - 20), rowH = Math.min(40, (sh - 130) / (ITEM_KEYS.length + 1));
   const h = 74 + rowH * (ITEM_KEYS.length + 1) + 6, x = sw / 2 - w / 2, y = Math.max(6, sh / 2 - h / 2);
   panel(x, y, w, h);
@@ -1669,7 +1690,7 @@ function renderBodega(m) {
   if (!touchMode) { ctx.font = font(11, 'normal'); ctx.fillStyle = '#5a6680'; ctx.textAlign = 'left'; ctx.fillText('↑↓ elegir · ←→ quitar/cargar · Esc salir', x + 18, y + h - 10); }
 }
 function renderMap() {
-  ctx.fillStyle = 'rgba(10,16,32,.85)'; ctx.fillRect(0, 0, sw, sh);
+  ctx.fillStyle = 'rgba(10,16,32,.85)'; ctx.fillRect(-inset.l, -inset.t, W0, H0);
   const sc = Math.min((sw - 30) / (MW * TILE), (sh - 80) / (MH * TILE));
   const w = MW * TILE * sc, h = MH * TILE * sc, x = sw / 2 - w / 2, y = 44;
   ctx.imageSmoothingEnabled = true;
@@ -1695,13 +1716,13 @@ function renderMap() {
 }
 function renderTitle(m) {
   // fondo: el mapa desplazándose lento
-  const z = Math.max(sw / (MW * TILE), sh / (MH * TILE)) * 1.6;
+  const z = Math.max(W0 / (MW * TILE), H0 / (MH * TILE)) * 1.6;
   const t = globalT * 12;
-  const ox = -((t % (MW * TILE * z - sw)) || 0);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const ox = -((t % (MW * TILE * z - W0)) || 0) - inset.l;
+  uiT();
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(bg, ox, -MH * TILE * z * 0.25, MW * TILE * z, MH * TILE * z);
-  ctx.fillStyle = 'rgba(14,24,48,.72)'; ctx.fillRect(0, 0, sw, sh);
+  ctx.drawImage(bg, ox, -MH * TILE * z * 0.25 - inset.t, MW * TILE * z, MH * TILE * z);
+  ctx.fillStyle = 'rgba(14,24,48,.72)'; ctx.fillRect(-inset.l, -inset.t, W0, H0);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const big = clamp(sw / 14, 28, 60);
   ctx.font = font(big); ctx.fillStyle = '#14213d'; ctx.fillText('MISIÓN AMI', sw / 2 + 3, sh * 0.2 + 3);
@@ -1726,10 +1747,14 @@ function renderTitle(m) {
     m.hits.push({ x: bx, y: by, w: bw, h: bh, fn: o.fn });
   });
   ctx.font = font(11, 'normal'); ctx.fillStyle = 'rgba(255,255,255,.7)';
-  ctx.fillText(`${PLAYER} y ${PARTNER} · Cuadrilla AMI · v1.0`, sw / 2, sh - 16);
+  ctx.fillText(`${PLAYER} y ${PARTNER} · Cuadrilla AMI · v1.1`, sw / 2, sh - 16);
+  if (isIOS && !isStandalone) {
+    ctx.fillStyle = '#ffd21f'; ctx.font = font(12);
+    ctx.fillText('iPhone: toca Compartir ⬆︎ → "Agregar a inicio" para jugar a pantalla completa', sw / 2, 14);
+  }
 }
 function renderFinal(m) {
-  ctx.fillStyle = 'rgba(14,24,48,.92)'; ctx.fillRect(0, 0, sw, sh);
+  ctx.fillStyle = 'rgba(14,24,48,.92)'; ctx.fillRect(-inset.l, -inset.t, W0, H0);
   const w = Math.min(560, sw - 30), h = Math.min(380, sh - 30), x = sw / 2 - w / 2, y = sh / 2 - h / 2;
   panel(x, y, w, h);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -1750,9 +1775,22 @@ function renderFinal(m) {
   m.hits.push({ x: bx, y: by, w: bw, h: bh, fn: m.restart });
 }
 
+function renderRotate() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const cx = W0 / 2, cy = H0 / 2 - 40, a = Math.min(1, (Math.sin(globalT * 2) + 1) / 2) * Math.PI / 2;
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-a);
+  ctx.strokeStyle = '#ffd21f'; ctx.lineWidth = 4; rr(-28, -48, 56, 96, 10); ctx.stroke();
+  ctx.fillStyle = '#ffd21f'; ctx.fillRect(-8, 38, 16, 3);
+  ctx.restore();
+  ctx.fillStyle = '#fff'; ctx.font = font(20); ctx.fillText('Gira el teléfono', cx, cy + 90);
+  ctx.font = font(14, 'normal'); ctx.fillStyle = '#c9d6ea'; ctx.fillText('Misión AMI se juega en horizontal', cx, cy + 118);
+}
+
 function render() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#14213d'; ctx.fillRect(0, 0, sw, sh);
+  ctx.fillStyle = '#14213d'; ctx.fillRect(0, 0, W0, H0);
+  if (isPortraitPhone()) { renderRotate(); return; }
   if (gameOn && S) { renderWorld(); renderHUD(); }
   if (modal) renderModal(modal);
   renderControls();
@@ -1798,7 +1836,11 @@ window.androidBack = () => {
   else if (gameOn && !busy) run(openMenu);
   return 'ok';
 };
-document.addEventListener('visibilitychange', () => { if (document.hidden && gameOn && !busy && !modal) save(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (gameOn && !busy && !modal) save(); input.keys = {}; input.joy = null; input.ptr.clear(); }
+  else if (actx && actx.state !== 'running') { try { actx.resume(); } catch (e) { /* */ } }
+});
+window.addEventListener('pagehide', () => { if (gameOn && !busy && !modal) save(); });
 window.saveGame = () => { if (gameOn && !busy && !modal) save(); };
 
 genMap();
@@ -1812,6 +1854,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   globalT += dt;
   computeInput(dt);
+  if (isPortraitPhone()) { clearEdges(); render(); requestAnimationFrame(frame); return; }
   if (modal) updateModal(dt);
   else if (gameOn && S && busy === 0) updateWorld(dt);
   toasts.forEach(t => t.t -= dt); toasts = toasts.filter(t => t.t > 0);

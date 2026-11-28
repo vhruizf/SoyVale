@@ -32,7 +32,7 @@ public class MainActivity extends Activity {
         webView.setBackgroundColor(0xFF14213D);
         setContentView(webView);
         hideSystemUi();
-        webView.loadUrl("file:///android_asset/www/index.html");
+        webView.loadUrl("file:///android_asset/index.html");
     }
 
     @SuppressWarnings("deprecation")

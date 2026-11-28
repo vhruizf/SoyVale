@@ -2,16 +2,27 @@
 
 Juego de Valentina: un RPG en 2D (vista desde arriba) donde **Vale** y **Nico**, dos trabajadoras/es de una distribuidora eléctrica, andan en camioneta instalando **medidores AMI** en las **subestaciones de distribución (SED)** de los postes de media tensión. Tienen que terminar **antes del 31 de diciembre**.
 
-## Cómo conseguir el APK
+## Cómo instalarlo
 
+### Android (APK)
 Cada `push` a GitHub compila el APK automáticamente (GitHub Actions → *Compilar APK*):
 
-- **Descarga directa:** pestaña **Releases** → `apk-latest` → `MisionAMI.apk`.
+- **Descarga directa:** https://github.com/vhruizf/SoyVale/releases/download/apk-latest/MisionAMI.apk
 - O en **Actions** → la última ejecución → artefacto `MisionAMI-apk`.
 
-En el teléfono Android: descarga el APK, ábrelo y permite *instalar apps de orígenes desconocidos*.
+En el teléfono: descarga el APK, ábrelo y permite *instalar apps de orígenes desconocidos*.
 
-Para probarlo en el computador sin compilar, abre `app/src/main/assets/www/index.html` en el navegador.
+### iPhone / iPad (web app)
+El juego se publica con **GitHub Pages** desde la carpeta `docs/` y se instala como app desde Safari:
+
+1. Abre **https://vhruizf.github.io/SoyVale/** en **Safari**.
+2. Toca **Compartir** (cuadrado con flecha ⬆︎) → **Agregar a inicio** → **Agregar**.
+3. Abre *Misión AMI* desde el icono de la pantalla de inicio: se juega a pantalla completa, en horizontal y también sin internet.
+
+> Activación (una sola vez): en GitHub → **Settings → Pages** → *Build and deployment* → Source **Deploy from a branch** → elige la rama del juego y la carpeta **/docs** → **Save**. A los 1–2 minutos queda en línea.
+
+### Computador
+Abre `docs/index.html` en el navegador (o la dirección de GitHub Pages).
 
 ## Cómo se juega
 
@@ -47,12 +58,13 @@ Hasta 100 A → medida directa. Sobre 100 A → medidor indirecto + 3 TTCC con l
 | 150 kVA | 228 A | AMI trifásico indirecto | 300/5 A |
 | 300 kVA | 456 A | AMI trifásico indirecto | 600/5 A |
 
-Estas reglas son una simplificación para el juego. Se pueden ajustar a la norma real de la empresa en `RULES` al principio de `app/src/main/assets/www/game.js` (ahí también están los nombres, la cantidad de SED, los tiempos y la capacidad de la camioneta).
+Estas reglas son una simplificación para el juego. Se pueden ajustar a la norma real de la empresa en `RULES` al principio de `docs/game.js` (ahí también están los nombres, la cantidad de SED, los tiempos y la capacidad de la camioneta).
 
 ## Estructura
 
 ```
-app/src/main/assets/www/   Juego (HTML5 Canvas + JavaScript, sin dependencias)
-app/src/main/java/...      MainActivity: WebView a pantalla completa en horizontal
+docs/                      Juego (HTML5 Canvas + JavaScript, sin dependencias) + PWA para iPhone
+                           (manifest, service worker, iconos). Lo usan el APK y GitHub Pages.
+app/                       App Android: WebView a pantalla completa que carga docs/
 .github/workflows/         Compilación automática del APK
 ```

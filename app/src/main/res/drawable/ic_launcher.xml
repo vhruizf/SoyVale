@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#14213D" android:pathData="M54,4a50,50 0 1,0 0.01,0z" />
+    <!-- poste -->
+    <path android:fillColor="#9A9A9A" android:pathData="M51,22h6v62h-6z" />
+    <path android:fillColor="#7A7A7A" android:pathData="M34,24h40v5h-40z" />
+    <!-- medidor -->
+    <path android:fillColor="#FFFFFF" android:pathData="M60,48h18v24h-18z" />
+    <path android:fillColor="#2ECC71" android:pathData="M64,62h6v6h-6z" />
+    <path android:fillColor="#333333" android:pathData="M63,52h12v5h-12z" />
+    <!-- rayo -->
+    <path android:fillColor="#FFD21F" android:pathData="M40,38 L28,62 L38,62 L32,82 L50,54 L40,54 L46,38z" />
+</vector>

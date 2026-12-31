@@ -12,8 +12,8 @@ import os, struct, subprocess, sys, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 A = os.path.join(ROOT, 'android')
-code = int(sys.argv[1]) if len(sys.argv) > 1 else 3
-name = sys.argv[2] if len(sys.argv) > 2 else '2.0'
+code = int(sys.argv[1]) if len(sys.argv) > 1 else 4
+name = sys.argv[2] if len(sys.argv) > 2 else '3.0'
 assert len(name) == 3, 'versionName debe tener 3 caracteres (ej. 2.0)'
 
 man = bytearray(open(os.path.join(A, 'prebuilt/AndroidManifest.xml'), 'rb').read())

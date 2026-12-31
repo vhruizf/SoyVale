@@ -1,0 +1,68 @@
+// Arranque: pantallas de inicio → partida → bucle de juego a 60 FPS.
+import { $, clamp } from './core/util.js';
+import { S, setS, DEF, loadSlot, writeSave, nightLevel, currentProfile } from './core/state.js';
+import { audioInit, suspendAudio, playMusic, setVolume } from './core/audio.js';
+import { buildAll, MAPS } from './world/maps.js';
+import { initEngine, setWorld, frame, E } from './render/engine.js';
+import { setPortraitResolver, setNameColor, renderPortrait, H, toast } from './ui/ui.js';
+import { loginScreen, slotScreen, charScreen, hideScreens } from './ui/screens.js';
+import { setupTouch, setPressHandler, axis, IN } from './game/input.js';
+import { W, updatePlayer, updateNPCs, updateTraffic } from './game/sim.js';
+import { G, enterMap, interact, pressB, phoneMenu, gameTick, hud, chapterCard, applyQuality, talkTo } from './game/game.js';
+import { PCS, pc, NPCS, LOOK, COLORS, playerLook } from './game/people.js';
+import { CHAPTERS } from './game/story.js';
+
+buildAll();
+initEngine($('gl'));
+setupTouch();
+setPortraitResolver(name => {
+  if (name === pc().name || name === pc().short) return { look: playerLook(), right: 1 };
+  const n = NPCS.find(q => q.name === name); if (n) return n.animal ? { animal: n.animal, col: n.col } : { look: LOOK[n.look] };
+  if (name === 'Merlina') return { animal: 'cat', col: 'tux' }; if (name === 'Mishi') return { animal: 'cat', col: '#f0a050' };
+  return null;
+});
+setNameColor(name => COLORS[name] || (name === pc().name ? '#e05890' : '#7a4fd0'));
+
+let inGame = false;
+setPressHandler(b => { if (!inGame) return; if (b === 'a') interact(); else if (b === 'b') pressB(); else if (b === 'start') phoneMenu(); });
+window.onAppPause = () => { if (inGame) writeSave(); suspendAudio(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) window.onAppPause(); });
+
+/* ---------- Bucle ---------- */
+let last = performance.now() / 1000; const title = { x: 30, z: 30 };
+function loop(now) {
+  const t = now / 1000, dt = Math.min(.05, t - last); last = t;
+  if (inGame && W.player) {
+    const free = !G.busy && !H.length; updatePlayer(dt, free ? axis() : { x: 0, y: 0, m: 0 }, IN.run); updateNPCs(dt); updateTraffic(dt); gameTick(dt);
+    frame(dt, t, { x: W.player.x, z: W.player.y }, (S.min / 60) % 24, nightLevel(), {});
+  } else if (E.world) {
+    title.x = 44 + Math.sin(t * .05) * 22; title.z = 32 + Math.cos(t * .04) * 14; updateTraffic(dt); W.t += dt; W.frame++;
+    frame(dt, t, title, 17.6, 0, { snap: 1 });
+  }
+  renderPortrait(now);
+  requestAnimationFrame(loop);
+}
+
+/* ---------- Flujo de inicio ---------- */
+async function boot() {
+  inGame = false; hideHUD(); W.map = MAPS.ba; setWorld(MAPS.ba); W.player = { x: 44, y: 32, mode: 'walk' };
+  const { spawnTraffic } = await import('./game/sim.js'); spawnTraffic();
+  for (; ;) {
+    if (!currentProfile()) await loginScreen();
+    const r = await slotScreen(); if (r.logout) continue;
+    if (r.exists && loadSlot(r.slot)) { hideScreens(); start(false); return; }
+    const ch = await charScreen(); if (!ch) continue;
+    const s = DEF(); s.pc = ch; s.map = PCS[ch].home; [s.x, s.y] = PCS[ch].spawn; s.money = 20; setS(s); writeSave(); hideScreens(); start(true); return;
+  }
+}
+function hideHUD() { for (const id of ['hud', 'obj', 'veh', 'hint']) $(id).hidden = true; document.body.classList.remove('ingame'); }
+async function start(isNew) {
+  audioInit(); setVolume(S.sound !== false); applyQuality(); W.player = null;
+  enterMap(S.map, S.x, S.y, { quiet: 1 }); inGame = true; document.body.classList.add('ingame'); hud();
+  G.onQuit = () => { inGame = false; boot(); };
+  if (isNew) { await chapterCard(CHAPTERS[0]); toast('Muévete con el joystick o las flechas. A: hablar/usar · B: patines/vehículo · MENÚ: teléfono'); }
+}
+requestAnimationFrame(loop);
+boot();
+window.__game = { S: () => S, W, G, MAPS, enterMap, interact, pressB, phoneMenu, talkTo };
+void clamp; void playMusic;

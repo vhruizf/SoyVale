@@ -1,0 +1,14 @@
+{
+  "name": "soyvale",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Valentina Sobre Ruedas — juego 3D",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "watch": "node tools/build.mjs --watch"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2",
+    "three": "^0.170.0"
+  }
+}

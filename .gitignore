@@ -1,2 +1,3 @@
 dist/
 android/keystore.jks
+node_modules/

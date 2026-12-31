@@ -501,6 +501,6 @@ async function optionsMenu() {
   if (i === 1) { S.quality = ((S.quality ?? 2) + 1) % 3; applyQuality(); toast('Calidad: ' + ['Baja', 'Media', 'Alta'][S.quality]); }
   if (i === 2) exportSave();
 }
-export function applyQuality() { const q = S.quality ?? 2; E.forceNoFx = q === 0; E.maxScaleQ = [.6, .85, 2][q]; if (E.r) { E.r.shadowMap.enabled = q > 0; E.scale = Math.min(E.scale, E.maxScaleQ); } }
+export function applyQuality() { const q = S.quality ?? 2; E.forceNoFx = q === 0; E.maxScaleQ = [1.25, 1.75, 2.5][q]; E.tiltOn = q === 2; if (E.bloom) E.bloom.enabled = q > 0; if (E.r) { E.r.shadowMap.enabled = q > 0; E.scale = Math.min(E.scale, Math.max(E.minScale || 1, E.maxScaleQ)); } }
 async function quitMenu() { const i = await ask(null, '¿Guardar y volver a la pantalla de inicio?', ['Sí', 'No']); if (i === 0) { writeSave(); G.onQuit && G.onQuit(); } }
 void SIDE; void COLORS; void CAR_OK; void hash; void wait; void currentProfile; void logout; void nightLevel; void pushH; void popH; void CHAPTERS; void NPCS;

@@ -38,7 +38,7 @@ export function buildWorld(m, env) {
 /* ======================= EXTERIOR ======================= */
 function buildOutdoor(m, group, lamps, anim, neon, glow, lampMat, env) {
   // suelo con textura de alta resolución + plano extendido alrededor
-  const gt = groundTexture(m);
+  const R = env && env.r, maxT = R ? R.capabilities.maxTextureSize : 4096, K = Math.max(1, Math.min(5 / 3, maxT / (Math.max(m.w, m.h) * 24))); const gt = groundTexture(m, 24, K); if (R) gt.anisotropy = R.capabilities.getMaxAnisotropy();
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshStandardMaterial({ map: gt, roughness: .92 }));
   ground.rotation.x = -Math.PI / 2; ground.position.set(m.w / 2, 0, m.h / 2); ground.receiveShadow = true; group.add(ground);
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(m.w + 160, m.h + 160), new THREE.MeshStandardMaterial({ color: m.beach ? '#2aa6e0' : '#6cc24e', roughness: 1 }));

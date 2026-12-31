@@ -15,8 +15,8 @@ const TiltShift = {
   uniforms: { tDiffuse: { value: null }, dir: { value: new THREE.Vector2(1, 0) }, res: { value: new THREE.Vector2(1, 1) }, focus: { value: .5 }, band: { value: .12 }, amount: { value: 5 } },
   vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: `uniform sampler2D tDiffuse;uniform vec2 dir,res;uniform float focus,band,amount;varying vec2 vUv;
-  void main(){float d=abs(vUv.y-focus);float b=smoothstep(band,band+.32,d)*amount;vec2 st=dir/res*b;vec4 c=vec4(0.);float w=0.;
-  for(int i=-4;i<=4;i++){float k=exp(-float(i*i)/8.);c+=texture2D(tDiffuse,vUv+st*float(i))*k;w+=k;}gl_FragColor=c/w;}`,
+  void main(){float d=abs(vUv.y-focus);float b=smoothstep(band,band+.38,d)*amount;if(b<.05){gl_FragColor=texture2D(tDiffuse,vUv);return;}vec2 st=dir/res*b;vec4 c=vec4(0.);float w=0.;
+  for(int i=-6;i<=6;i++){float f=float(i)/6.;float k=exp(-f*f*2.5);c+=texture2D(tDiffuse,vUv+st*f)*k;w+=k;}gl_FragColor=c/w;}`,
 };
 const Grade = {
   uniforms: { tDiffuse: { value: null }, sat: { value: 1.25 }, con: { value: 1.08 }, tint: { value: new THREE.Color(1, 1, 1) }, lift: { value: new THREE.Color(0, 0, 0) }, vig: { value: .32 }, sunPos: { value: new THREE.Vector2(.8, 1.1) }, flare: { value: .3 }, flareCol: { value: new THREE.Color(1, .85, .6) }, aspect: { value: 1 }, haze: { value: .0 }, hazeCol: { value: new THREE.Color(1, .9, .8) }, t: { value: 0 } },
@@ -67,28 +67,32 @@ export function initEngine(canvas) {
 }
 export function resize() {
   if (!E.ready) return; const w = innerWidth, h = innerHeight;
-  E.maxScale = Math.min(devicePixelRatio || 1, 1080 / Math.min(h, w * 9 / 16) || 1, 2); E.scale = Math.min(E.scale || 1, E.maxScale); if (!E.scale) E.scale = E.maxScale;
+  E.maxScale = Math.max(1, Math.min(devicePixelRatio || 1, 1080 / Math.min(h, w * 9 / 16) || 1, 2.5)); E.minScale = Math.min(E.maxScale, Math.max(1, (devicePixelRatio || 1) * .6));
+  E.scale = E.scale ? clamp(E.scale, E.minScale, E.maxScale) : E.maxScale;
   applyScale(w, h);
 }
 function applyScale(w = innerWidth, h = innerHeight) {
   E.r.setPixelRatio(E.scale); E.r.setSize(w, h, false); E.composer.setPixelRatio(E.scale); E.composer.setSize(w, h);
   E.camera.aspect = w / h; E.camera.updateProjectionMatrix();
   const rw = w * E.scale, rh = h * E.scale; for (const p of [E.tsH, E.tsV]) p.uniforms.res.value.set(rw, rh); E.grade.uniforms.aspect.value = w / h;
-  E.tsAmt = 3.2 * E.scale + 1.5;
+  E.tsAmt = 5 * E.scale; // radio máximo en píxeles de render (≈5 px de pantalla)
 }
 // resolución dinámica: busca 60 FPS ajustando la escala de píxeles
-let ft = 16, lastAdj = 0;
+// Pantallas de 60 Hz nunca bajan de 16,7 ms: se sube la escala cuando vamos a la par del refresco y se baja solo
+// ante caídas sostenidas, con un piso nítido (nunca por debajo de la resolución nativa en CSS).
+let ft = 16.7, lastAdj = 0, slow = 0;
 function dynRes(dt, now) {
-  ft = lerp(ft, dt * 1000, .05); if (now - lastAdj < 1.2) return;
-  if (ft > 19 && E.scale > .55) { E.scale = Math.max(.55, E.scale - .1); lastAdj = now; applyScale(); }
-  else if (ft < 13.5 && E.scale < Math.min(E.maxScale, E.maxScaleQ || 2)) { E.scale = Math.min(E.maxScale, E.maxScaleQ || 2, E.scale + .05); lastAdj = now; applyScale(); }
+  ft = lerp(ft, dt * 1000, .06); if (now - lastAdj < 1.5) return;
+  const top = Math.min(E.maxScale, E.maxScaleQ || 2.5);
+  if (ft > 24) { slow++; lastAdj = now; if (E.scale > E.minScale + .01) { E.scale = Math.max(E.minScale, E.scale - .15); applyScale(); } else if (slow > 4 && E.bloom.enabled) { E.bloom.enabled = false; } }
+  else if (ft < 18.5 && E.scale < top - .01) { slow = Math.max(0, slow - 1); E.scale = Math.min(top, E.scale + .1); lastAdj = now; applyScale(); }
 }
 
 export function setWorld(m) {
   if (E.world) { E.scene.remove(E.world.group); disposeTree(E.world.group); }
   for (const a of E.actors) E.scene.remove(a);
   E.actors.clear();
-  E.world = buildWorld(m); E.scene.add(E.world.group); E.map = m; E.indoor = !!m.indoor;
+  E.world = buildWorld(m, { r: E.r }); E.scene.add(E.world.group); E.map = m; E.indoor = !!m.indoor;
   E.sky.visible = !m.indoor;
   E.scene.fog.near = m.indoor ? 60 : 34; E.scene.fog.far = m.indoor ? 200 : 110;
   E.zoom = m.indoor ? clamp(Math.max(m.w / 17, m.h / 11.5), .62, 1.3) : .82;
@@ -151,7 +155,7 @@ export function frame(dt, t, focus, hourF, night, opt = {}) {
   g.flare.value = E.indoor ? 0 : (1 - night) * (.12 + golden * .55); g.flareCol.value.copy(L.sun);
   g.sunPos.value.set(.5 + Math.cos(sunAng) * -.55, 1.15); g.haze.value = E.indoor ? 0 : .03 + golden * .12; g.hazeCol.value.copy(L.hor);
   g.vig.value = .3 + night * .15;
-  E.tsH.uniforms.focus.value = E.tsV.uniforms.focus.value = opt.focusY ?? .47; E.tsH.uniforms.amount.value = E.tsV.uniforms.amount.value = (E.tsAmt || 4) * (E.indoor ? .45 : 1); E.tsH.uniforms.band.value = E.tsV.uniforms.band.value = E.indoor ? .2 : .1;
+  E.tsH.uniforms.focus.value = E.tsV.uniforms.focus.value = opt.focusY ?? .47; E.tsH.uniforms.amount.value = E.tsV.uniforms.amount.value = (E.tsAmt || 4) * (E.indoor ? .5 : 1) * (E.tiltOn === false ? 0 : 1); E.tsH.uniforms.band.value = E.tsV.uniforms.band.value = E.indoor ? .32 : .24;
   if (opt.noFx || E.forceNoFx) E.r.render(E.scene, E.camera); else E.composer.render(dt);
 }
 // proyecta un punto del mundo a la pantalla (para globos de texto y marcadores)

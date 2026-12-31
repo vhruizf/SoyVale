@@ -16,8 +16,8 @@ export function toTex(c, srgb = true, rep) {
 function speckle(x, X, Y, w, h, col, n, sz, seed, a = 1) { x.fillStyle = col; x.globalAlpha = a; for (let i = 0; i < n; i++) { const px = X + hash(i, seed, 1) * w, py = Y + hash(i, seed, 2) * h; x.fillRect(px, py, sz, sz); } x.globalAlpha = 1; }
 
 /* ---------- Suelo exterior: una textura grande para todo el mapa ---------- */
-export function groundTexture(m, P = 24) {
-  const W = m.w * P, H = m.h * P, c = canvas(W, H), x = c.getContext('2d');
+export function groundTexture(m, P = 24, K = 1) {
+  const W = m.w * P, H = m.h * P, c = canvas(Math.round(W * K), Math.round(H * K)), x = c.getContext('2d'); x.scale(K, K);
   const at = (i, j) => (i < 0 || j < 0 || i >= m.w || j >= m.h) ? null : m.g[gi(m, i, j)];
   for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) {
     const t = at(i, j), X = i * P, Y = j * P, s = hash(i, j, 7);
@@ -78,8 +78,8 @@ export function groundTexture(m, P = 24) {
   }
   // luz indirecta "horneada": oclusión suave alrededor de edificios, árboles y muebles
   x.save(); x.globalCompositeOperation = 'multiply';
-  for (const b of m.bld) { x.filter = `blur(${P * .5}px)`; x.fillStyle = '#9a8fa6'; x.fillRect((b.x - .15) * P, (b.y - .1) * P, (b.w + .3) * P, (b.h + .35) * P); }
-  x.filter = `blur(${P * .25}px)`;
+  for (const b of m.bld) { x.filter = `blur(${P * .5 * K}px)`; x.fillStyle = '#9a8fa6'; x.fillRect((b.x - .15) * P, (b.y - .1) * P, (b.w + .3) * P, (b.h + .35) * P); }
+  x.filter = `blur(${P * .25 * K}px)`;
   for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) { const o = m.o[gi(m, i, j)]; if (o === 'tree' || o === 'palm' || o === 'bush') { x.fillStyle = '#b0a8b8'; x.beginPath(); x.arc((i + .5) * P, (j + .55) * P, P * (o === 'bush' ? .45 : .6), 0, 7); x.fill(); } }
   x.restore(); x.filter = 'none';
   return toTex(c);

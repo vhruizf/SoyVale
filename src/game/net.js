@@ -7,6 +7,7 @@ import { NETS, playerLook, pc, PCS } from './people.js';
 import { makeHuman, makeAnimal, animate } from '../render/chars.js';
 import { addActor, removeActor } from '../render/engine.js';
 import { W } from './sim.js';
+import { LOCK, realObjective, curCh, CHAPTERS } from './story.js';
 
 export const NET = { peer: null, conn: null, role: null, code: null, status: 'off', remote: null, onEvent: null, lastMain: '', lastSide: '', t: 0, shareSide: true };
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -18,7 +19,7 @@ function peerOpts() {
 }
 const mainKey = m => m.ch * 1000 + m.step;
 function snapshot() {
-  return { main: S.main, side: NET.shareSide ? S.side : null, day: S.day, min: S.min, shareSide: NET.shareSide };
+  return { main: S.main, side: S.side, obj: realObjective(), day: S.day, min: S.min, shareSide: NET.shareSide };
 }
 function me() { const P = pc(); return { pc: S.pc, name: P.short || P.name, look: P.animal ? null : playerLook(), animal: P.animal || null, col: P.col || null }; }
 
@@ -53,7 +54,7 @@ function bind(c, onOpen) {
     NET.conn = c; NET.status = 'online'; NET.lastWho = JSON.stringify(me()); c.send({ t: 'hi', who: me(), snap: snapshot(), role: NET.role }); emit('status'); onOpen && onOpen();
   });
   c.on('data', d => onData(d));
-  c.on('close', () => { if (NET.conn === c) { NET.conn = null; dropRemote(); NETS.pc = null; NET.status = NET.role === 'host' ? 'waiting' : 'off'; emit('left'); emit('status'); } });
+  c.on('close', () => { if (NET.conn === c) { NET.conn = null; NET.rMain = null; NET.rSide = null; dropRemote(); NETS.pc = null; NET.status = NET.role === 'host' ? 'waiting' : 'off'; emit('left'); emit('status'); } });
   c.on('error', () => { });
 }
 export const send = d => { if (NET.conn && NET.conn.open) try { NET.conn.send(d); } catch { /* */ } };
@@ -76,19 +77,27 @@ function onData(d) {
     case 'emote': emit('emote', d.e); if (NET.remote) NET.remote.bubble = { text: d.e, t: performance.now() }; break;
   }
 }
-// une el avance: se queda con lo más avanzado de cada uno (el reloj lo manda el anfitrión)
+// Cada uno juega su propia historia (y gana sus propios premios). Solo se guarda cuánto lleva el compañero,
+// para que el que va adelantado espere. El reloj lo manda el anfitrión.
 function merge(sn, fromHost) {
-  let changed = false;
-  if (sn.main && mainKey(sn.main) > mainKey(S.main)) { S.main = JSON.parse(JSON.stringify(sn.main)); changed = true; emit('story', 'main'); }
+  if (sn.main) { const before = NET.rMain ? mainKey(NET.rMain) : -1; NET.rMain = sn.main; NET.rObj = (sn.obj || '').replace(/\.$/, ''); if (mainKey(sn.main) > before && before >= 0) emit('partnerStep'); }
+  if (sn.side) NET.rSide = sn.side;
   if (fromHost && typeof sn.shareSide === 'boolean') NET.shareSide = sn.shareSide;
-  if (NET.shareSide && sn.side) for (const id in sn.side) {
-    const a = S.side[id], b = sn.side[id]; if (!b) continue;
-    const rank = q => !q ? -1 : q.st === 'done' ? 1e6 : (q.step || 0);
-    if (rank(b) > rank(a)) { S.side[id] = JSON.parse(JSON.stringify(b)); changed = true; }
-  }
-  if (fromHost && typeof sn.day === 'number' && (sn.day !== S.day || Math.abs(sn.min - S.min) > 20)) { S.day = sn.day; S.min = sn.min; changed = true; }
-  if (changed) { NET.lastMain = JSON.stringify(S.main); NET.lastSide = JSON.stringify(S.side); emit('merged'); }
+  if (fromHost && typeof sn.day === 'number' && (sn.day !== S.day || Math.abs(sn.min - S.min) > 20)) { S.day = sn.day; S.min = sn.min; emit('merged'); }
 }
+const rName = () => NET.remote?.who?.name || 'tu compañero';
+LOCK.main = () => {
+  if (!online() || !NET.rMain || mainKey(S.main) <= mainKey(NET.rMain)) return null;
+  const r = NET.rMain, ch = r.ch !== S.main.ch && CHAPTERS[r.ch] ? `cap. ${r.ch + 1}: ` : '';
+  return { o: `⏳ Esperando a ${rName()}${NET.rObj ? ` (va en ${ch}${NET.rObj})` : ''}`, wait: 1 };
+};
+LOCK.side = q => {
+  if (!online() || !NET.shareSide || !NET.rSide) return null;
+  const my = S.side[q.id], r = NET.rSide[q.id]; const rr = !r ? -1 : r.st === 'done' ? 1e6 : (r.step || 0);
+  if (!my || rr >= my.step) return null;
+  return { o: r ? `⏳ Esperando a que ${rName()} avance en esta misión` : `⏳ ${rName()} también tiene que aceptar esta misión`, wait: 1 };
+};
+export const mainLocked = () => !!LOCK.main();
 export function setShareSide(v) { NET.shareSide = !!v; send({ t: 'st', snap: snapshot() }); }
 export function sayNet(text) { send({ t: 'say', text: String(text).slice(0, 120) }); }
 export function emoteNet(e) { send({ t: 'emote', e }); }

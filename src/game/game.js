@@ -8,12 +8,12 @@ import { say, ask, choose, panel, toast, banner, transition, hideDlg, H, pushH, 
 import { sfx, playMusic, setVolume } from '../core/audio.js';
 import { W, spawnPlayer, spawnNPCs, spawnTraffic, spawnCans, setMode, front, npcNear, pedNear, nearObj, nearFurn, setMarker, clearMarker, refreshNPCs, rebuildPlayer, RENT, FUEL } from './sim.js';
 import { NPCS, npcById, schedFor, pc, fmt, LINES, INTRO, EVENTS, GIFTS, NAMES, friends, COLORS, outfitsFor, playerLook } from './people.js';
-import { CHAPTERS, SIDE, R, curCh, curStep, objective, sideStep, activeSides, availSide, hintFor } from './story.js';
+import { CHAPTERS, SIDE, R, curCh, curStep, realStep, objective, sideStep, activeSides, availSide, hintFor } from './story.js';
 import { IT, SHOPS, SELLERS } from './items.js';
 import { ctlPrefs, saveCtl, editCtl, VIEW, setZoom } from './input.js';
 import { rhythmGame, orderGame, timingGame, mashGame, changeGame } from './mini.js';
 import { ARCADE, arcadeGame } from './arcade.js';
-import { NET, host, join, leave, online, netTick, sayNet, emoteNet, setShareSide, remoteNear } from './net.js';
+import { mainLocked, NET, host, join, leave, online, netTick, sayNet, emoteNet, setShareSide, remoteNear } from './net.js';
 import { ACTS, actById, dates, slotsFor, slotFree, whenTxt, fmtH as fmtHour, cleanup as cleanDates } from './dates.js';
 import { reply, TOPICS, typeText, chatFriends, pushMsg, unreadTotal, spontaneous, chatName } from './chat.js';
 
@@ -304,6 +304,15 @@ function courseTick() { const c = G.course, p = W.player; const [x, y] = c.pts[c
 function startRace() { const pts = [[40, 28], [52, 32], [50, 41], [36, 39]]; G.race = { pts, i: 0, t0: W.t, limit: 34 }; setMarker(pts[0][0] + .5, pts[0][1] + .5, '#5ff0ff'); toast('🏁 ¡Carrera! Pasa por los 4 puntos en 34 segundos.'); }
 function raceTick() { const r = G.race, p = W.player; if (W.t - r.t0 > r.limit) { G.race = null; clearMarker(); toast('⏱️ ¡Se acabó el tiempo! Habla con Gastón para intentarlo otra vez.'); S.main.d.raceTry = 2; return; } const [x, y] = r.pts[r.i]; if (dist(p.x, p.y, x + .5, y + .5) < 1.5) { sfx('good'); r.i++; if (r.i >= r.pts.length) { G.race = null; clearMarker(); S.main.d.raceWon = 1; sfx('get'); } else setMarker(r.pts[r.i][0] + .5, r.pts[r.i][1] + .5, '#5ff0ff'); } }
 
+/* ---------- En línea: esperar al compañero ---------- */
+let wasLocked = false;
+function lockTick() {
+  const l = mainLocked(); if (l === wasLocked) return; wasLocked = l; hud();
+  if (l) { G.lockStart = 1; return; }
+  if (G.busy) { wasLocked = true; return; } // se avisa cuando termine el diálogo
+  sfx('quest'); banner('🎉 ¡Los dos completaron la etapa!'); toast(`📖 Siguiente: ${objective()}`);
+  if (G.lockStart) { G.lockStart = 0; const s = realStep(); if (s?.start) s.start(); if (s?.race) S.main.d.raceTry = 0; }
+}
 /* ---------- Avance de misiones ---------- */
 async function advanceMain(quiet) {
   const c = curCh(); const s = curStep(); if (s?.done) s.done();
@@ -313,7 +322,7 @@ async function advanceMain(quiet) {
     S.main.ch++; S.main.step = 0; S.main.d = {}; sfx('quest');
     const n = curCh(); if (n) { await chapterCard(n); } writeSave();
   } else if (!quiet) sfx('quest');
-  const ns = curStep(); if (ns?.start) ns.start(); if (ns?.race) S.main.d.raceTry = 0;
+  const ns = curStep(); if (ns?.wait) { G.lockStart = 1; toast(ns.o); } else { if (ns?.start) ns.start(); if (ns?.race) S.main.d.raceTry = 0; }
   hud();
 }
 async function advanceSide(q) {
@@ -566,7 +575,7 @@ function cansTick() { const p = W.player; for (const c of W.cans) { if (!c.got &
 
 export function gameTick(dt) {
   W.t += dt; W.frame++;
-  checkWarps(); checkEdges(); questTick(dt); jobTick(); cansTick(); timeTick(dt); if (W.frame % 20 === 0) datesTick(); netTick(dt);
+  checkWarps(); checkEdges(); questTick(dt); jobTick(); cansTick(); timeTick(dt); if (W.frame % 20 === 0) datesTick(); netTick(dt); if (W.frame % 15 === 0) lockTick();
   if (W.frame % 15 === 0) { hud(); }
   if (W.frame % 6 === 0) hintTick();
 }
@@ -579,7 +588,7 @@ NET.onEvent = (type, d) => {
   else if (type === 'left') { toast('🌐 Tu amigo se desconectó.'); refreshNPCs(); }
   else if (type === 'say') { sfx('blip'); toast(`🌐 ${NET.remote?.who?.name || 'Amigo'}: ${d}`); }
   else if (type === 'emote') sfx('blip');
-  else if (type === 'story') { sfx('get'); toast('📖 ¡La historia avanzó junto a tu amigo!'); }
+  else if (type === 'partnerStep') { if (!mainLocked() && online()) toast(`🌐 ${NET.remote?.who?.name || 'Tu amigo'} completó una etapa`); }
   else if (type === 'who') refreshNPCs();
   else if (type === 'error') toast('🌐 ' + (ERRS[d] || 'Error de conexión: ' + d));
 };
@@ -597,7 +606,7 @@ async function onlineMenu() {
   const r = NET.remote?.who;
   await panel(`<h3>🌐 Jugar en línea</h3>${NET.role === 'host' ? `<p>Código de tu partida:</p><div class="netbig">${NET.code}</div><p class="tip">Tu amigo abre Soy Vale → 📱 → 🌐 Jugar en línea → Unirme, y escribe este código.</p>` : ''}
     <p>${r ? `Jugando con <b>${esc(r.name)}</b> ${NET.role === 'host' ? '(en tu partida)' : '(en su partida)'}` : 'Esperando a que alguien se una...'}</p>
-    <p>📖 La historia principal avanza para los dos.</p>
+    <p>📖 Cada uno hace sus misiones y gana sus premios. Si uno termina una etapa primero, espera al otro.</p>
     <div class="quick net-q"></div><div class="chatin"><input maxlength="120" placeholder="Mensaje para tu amigo..."><button class="btn pink">➤</button></div>`, (p, done) => {
     const q = p.querySelector('.quick'), inp = p.querySelector('input'), sb = p.querySelector('.chatin button');
     const sendT = () => { const t = inp.value.trim(); if (!t) return; sayNet(t); inp.value = ''; toast('🌐 Enviado'); }; sb.onclick = sendT; inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') sendT(); };

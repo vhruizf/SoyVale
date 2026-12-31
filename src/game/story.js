@@ -164,9 +164,14 @@ export const SIDE = [
 
 /* =================== Motor de misiones =================== */
 export const curCh = () => CHAPTERS[S.main.ch];
-export const curStep = () => { const c = curCh(); return c ? c.steps[S.main.step] : null; };
+// En línea: si un jugador va adelantado, su etapa queda "en espera" hasta que el compañero la complete.
+export const LOCK = { main: null, side: null };
+export const realStep = () => { const c = curCh(); return c ? c.steps[S.main.step] : null; };
+export const curStep = () => { const w = LOCK.main && LOCK.main(); return w || realStep(); };
 export function objective() { const s = curStep(); if (!s) return S.flags.champion ? '¡Campeona/ón nacional! Disfruta la ciudad.' : ''; return fmt(s.o) + (s.prog ? ` (${s.prog()})` : ''); }
-export function sideStep(q) { const st = S.side[q.id]; if (!st || st.st !== 'active') return null; return q.steps[st.step]; }
+export function realSideStep(q) { const st = S.side[q.id]; if (!st || st.st !== 'active') return null; return q.steps[st.step]; }
+export function sideStep(q) { const st = S.side[q.id]; if (!st || st.st !== 'active') return null; const w = LOCK.side && LOCK.side(q); return w || q.steps[st.step]; }
+export function realObjective() { const s = realStep(); return s ? fmt(s.o) : ''; }
 export const activeSides = () => SIDE.filter(q => S.side[q.id]?.st === 'active');
 export const availSide = npcId => SIDE.find(q => R(q.giver) === npcId && !S.side[q.id] && S.main.ch >= q.min);
 // pista sutil para el paso actual (main primero, luego secundarias)

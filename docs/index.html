@@ -29,11 +29,14 @@
     -webkit-text-size-adjust: 100%;
     -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
   }
-  canvas { display: block; touch-action: none; -webkit-tap-highlight-color: transparent; }
+  canvas { display: block; touch-action: none; -webkit-tap-highlight-color: transparent; position: fixed; left: 0; top: 0; }
+  #g { z-index: 0; } #c { z-index: 1; }
 </style>
 </head>
 <body>
+<canvas id="g"></canvas>
 <canvas id="c"></canvas>
+<script src="render3d.js"></script>
 <script src="game.js"></script>
 <script>
   // Modo sin conexión (solo cuando se sirve por http/https, no dentro del APK)

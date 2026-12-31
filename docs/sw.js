@@ -1,7 +1,7 @@
 // Service worker: guarda el juego para jugar sin internet.
 // Cambia VERSION cada vez que se publique una actualización.
-const VERSION = 'mision-ami-v1.1';
-const FILES = ['./', 'index.html', 'game.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const VERSION = 'mision-ami-v1.2';
+const FILES = ['./', 'index.html', 'render3d.js', 'game.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

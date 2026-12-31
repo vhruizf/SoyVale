@@ -1,0 +1,13 @@
+{
+  "name": "mision-ami",
+  "private": true,
+  "version": "1.2.0",
+  "description": "Misión AMI: renderizador 3D (Three.js) empaquetado en docs/render3d.js",
+  "scripts": {
+    "build": "esbuild src3d/render3d.js --bundle --minify --format=iife --target=es2019 --legal-comments=none --outfile=docs/render3d.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2",
+    "three": "0.170.0"
+  }
+}

@@ -60,11 +60,41 @@ Hasta 100 A → medida directa. Sobre 100 A → medidor indirecto + 3 TTCC con l
 
 Estas reglas son una simplificación para el juego. Se pueden ajustar a la norma real de la empresa en `RULES` al principio de `docs/game.js` (ahí también están los nombres, la cantidad de SED, los tiempos y la capacidad de la camioneta).
 
+## Gráficos 3D
+
+El mundo se dibuja en 3D con WebGL (Three.js). El texto, los menús y el HUD se siguen dibujando en 2D encima de la escena. Desde **Menú → Gráficos** o desde **GRÁFICOS** en la portada se elige la calidad. El juego se recarga y mantiene tu avance.
+
+| Calidad | Qué incluye |
+|---|---|
+| **Alto** | Todo. Es la opción por defecto en computador. |
+| **Medio** | Todo, con sombras y reflejos a menor resolución. Es la opción por defecto en teléfono. |
+| **Bajo** | Sin sombras, sin bloom, sin luces volumétricas y sin corrección de color, para teléfonos lentos. |
+| **2D clásico** | El juego original en 2D. También se usa solo si el equipo no tiene WebGL. |
+
+Efectos:
+- **Procedural instancing**: árboles, pasto que se mueve con el viento, casas, postes, crucetas, aisladores, transformadores, luminarias y autos se generan por código y se dibujan en lotes (InstancedMesh).
+- **Directional light**: el sol proyecta sombras y cambia de ángulo y color con la hora, más cálido al atardecer.
+- **Rigged 3D mesh**: Vale, Nico y los vecinos tienen esqueleto (SkinnedMesh) y animación de caminar. Las cintas reflectantes del chaleco brillan al atardecer.
+- **PBR textures**: suelo, fachadas, tejas, hormigón y follaje usan mapas de color, normales y rugosidad generados por código. La camioneta tiene pintura con barniz (clearcoat) y todo refleja el cielo.
+- **Planar reflections**: el agua de la pileta de la plaza es un espejo en tiempo real.
+- **Emissive bloom**: la baliza, los focos, el LED de los medidores, las luminarias, las ventanas encendidas y el anillo del GPS brillan.
+- **Volumetric lights**: conos de luz con polvo en luminarias (desde las 17:00), focos y baliza giratoria.
+- **Color grading**: un pase final ajusta lift/gamma/gain, contraste, saturación, balance de blancos y viñeta, y cambia del día al atardecer.
+
+El código 3D está en `src3d/render3d.js` y se empaqueta en `docs/render3d.js`, un solo archivo que funciona sin servidor dentro del APK:
+
+```
+npm install
+npm run build
+```
+
 ## Estructura
 
 ```
-docs/                      Juego (HTML5 Canvas + JavaScript, sin dependencias) + PWA para iPhone
-                           (manifest, service worker, iconos). Lo usan el APK y GitHub Pages.
+docs/                      Juego (HTML5 Canvas + JavaScript) + PWA para iPhone (manifest, service
+                           worker, iconos). Lo usan el APK y GitHub Pages.
+docs/render3d.js           Motor 3D ya empaquetado (generado; no editar a mano)
+src3d/render3d.js          Código fuente del motor 3D (Three.js)
 app/                       App Android: WebView a pantalla completa que carga docs/
 .github/workflows/         Compilación automática del APK
 ```

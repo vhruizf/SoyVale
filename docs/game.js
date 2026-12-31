@@ -328,6 +328,7 @@ function drawBuilding(g, b) {
   }
 }
 
+const ground3d = document.createElement('canvas');
 function renderBG() {
   const g = bg.getContext('2d');
   const r = mulberry32(99);
@@ -375,6 +376,8 @@ function renderBG() {
         break;
     }
   }
+  // copia del suelo (sin edificios ni árboles) para el renderizador 3D
+  ground3d.width = bg.width; ground3d.height = bg.height; ground3d.getContext('2d').drawImage(bg, 0, 0);
   // fuente de la plaza
   g.fillStyle = '#d8d8d8'; g.beginPath(); g.arc(45 * TILE, 11 * TILE, 10, 0, 7); g.fill();
   g.fillStyle = '#bfe3ff'; g.beginPath(); g.arc(45 * TILE, 11 * TILE, 5, 0, 7); g.fill();
@@ -1098,7 +1101,7 @@ async function partnerTalk() {
 }
 
 async function openMenu() {
-  const c = await choose('MENÚ', ['Agenda de SED (GPS)', 'Mapa', 'Inventario de la camioneta', 'Manual técnico', 'Avance', 'Guardar partida', 'Terminar la jornada', 'Volver al juego']);
+  const c = await choose('MENÚ', ['Agenda de SED (GPS)', 'Mapa', 'Inventario de la camioneta', 'Manual técnico', 'Avance', 'Guardar partida', 'Terminar la jornada', 'Volver al juego', 'Gráficos']);
   if (c === 0) await agenda();
   else if (c === 1) await showMap();
   else if (c === 2) await say(inventoryText());
@@ -1106,6 +1109,7 @@ async function openMenu() {
   else if (c === 4) await say(progressText());
   else if (c === 5) { save(); toast('Partida guardada ✓'); }
   else if (c === 6) await endDayEarly();
+  else if (c === 8) await graphicsMenu();
 }
 function inventoryText() {
   return `Camioneta · medidores ${metInTruck()}/${CAP_MET} · TTCC ${tcInTruck()}/${CAP_TC}\n` +
@@ -1440,7 +1444,10 @@ function renderWorld() {
   if (late > 0) { ctx.fillStyle = `rgba(255,110,40,${late * 0.18})`; ctx.fillRect(0, 0, W0, H0); }
 }
 
-function worldToScreen(x, y) { return { x: (x - cam.x) * cam.z + W0 / 2 - inset.l, y: (y - cam.y) * cam.z + H0 / 2 - inset.t }; }
+function worldToScreen(x, y, h = 0) {
+  if (use3D()) { const p = r3d.project(x, y, h); return { x: p.x - inset.l, y: p.y - inset.t, vis: p.vis }; }
+  return { x: (x - cam.x) * cam.z + W0 / 2 - inset.l, y: (y - cam.y) * cam.z + H0 / 2 - inset.t, vis: true };
+}
 
 function renderHUD() {
   uiT();
@@ -1484,10 +1491,10 @@ function renderHUD() {
     panel(8, 64, 172, 26, false);
     ctx.fillStyle = '#ffd21f'; ctx.font = font(11); ctx.textAlign = 'left';
     ctx.fillText(ellipsis(`GPS → ${s.id} · ${d} m`, 156), 16, 77.5);
-    const sp = worldToScreen(s.px, s.py - 40);
+    const sp = use3D() ? worldToScreen(s.px, s.py, 2.5) : worldToScreen(s.px, s.py - 40);
     const m = 46;
     if (sp.x < m || sp.y < m + 60 || sp.x > sw - m || sp.y > sh - m) {
-      const c = worldToScreen(from.x, from.y - 20);
+      const c = use3D() ? worldToScreen(from.x, from.y, 0.6) : worldToScreen(from.x, from.y - 20);
       const dx = sp.x - c.x, dy = sp.y - c.y, a = Math.atan2(dy, dx);
       let t = 1;
       if (dx > 0) t = Math.min(t, (sw - m - c.x) / dx); if (dx < 0) t = Math.min(t, (m - c.x) / dx);
@@ -1721,8 +1728,8 @@ function renderTitle(m) {
   const ox = -((t % (MW * TILE * z - W0)) || 0) - inset.l;
   uiT();
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(bg, ox, -MH * TILE * z * 0.25 - inset.t, MW * TILE * z, MH * TILE * z);
-  ctx.fillStyle = 'rgba(14,24,48,.72)'; ctx.fillRect(-inset.l, -inset.t, W0, H0);
+  if (!use3D()) ctx.drawImage(bg, ox, -MH * TILE * z * 0.25 - inset.t, MW * TILE * z, MH * TILE * z);
+  ctx.fillStyle = use3D() ? 'rgba(14,24,48,.45)' : 'rgba(14,24,48,.72)'; ctx.fillRect(-inset.l, -inset.t, W0, H0);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const big = clamp(sw / 14, 28, 60);
   ctx.font = font(big); ctx.fillStyle = '#14213d'; ctx.fillText('MISIÓN AMI', sw / 2 + 3, sh * 0.2 + 3);
@@ -1738,16 +1745,20 @@ function renderTitle(m) {
   drawTruck(); drawWorker(fakeP, false); drawWorker(fakeN, true);
   S = sv; TR.x = keep.x; TR.y = keep.y; TR.a = keep.a;
   ctx.restore();
-  const bw = Math.min(300, sw - 40), bh = 46;
+  // botones: en columna si caben; si no (teléfono horizontal), en fila
+  const n = m.options.length, bh = 46, top = cy + 70, avail = sh - 30 - top;
+  const cols = n * (bh + 12) <= avail ? 1 : Math.min(n, 3);
+  const bw = cols === 1 ? Math.min(300, sw - 40) : Math.min(240, (sw - 40 - (cols - 1) * 12) / cols);
   m.options.forEach((o, i) => {
-    const bx = sw / 2 - bw / 2, by = cy + 70 + i * (bh + 12);
+    const col = i % cols, row = Math.floor(i / cols);
+    const bx = sw / 2 - (cols * bw + (cols - 1) * 12) / 2 + col * (bw + 12), by = top + row * (bh + 12);
     panel(bx, by, bw, bh, i !== m.idx);
     ctx.fillStyle = i === m.idx ? '#ffd21f' : '#1d2333'; ctx.font = font(17); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(o.label, sw / 2, by + bh / 2 + 1);
+    ctx.fillText(o.label, bx + bw / 2, by + bh / 2 + 1);
     m.hits.push({ x: bx, y: by, w: bw, h: bh, fn: o.fn });
   });
   ctx.font = font(11, 'normal'); ctx.fillStyle = 'rgba(255,255,255,.7)';
-  ctx.fillText(`${PLAYER} y ${PARTNER} · Cuadrilla AMI · v1.1`, sw / 2, sh - 16);
+  ctx.fillText(`${PLAYER} y ${PARTNER} · Cuadrilla AMI · v1.2 · Gráficos: ${GFX_NAMES[gfx]}`, sw / 2, sh - 16);
   if (isIOS && !isStandalone) {
     ctx.fillStyle = '#ffd21f'; ctx.font = font(12);
     ctx.fillText('iPhone: toca Compartir ⬆︎ → "Agregar a inicio" para jugar a pantalla completa', sw / 2, 14);
@@ -1789,11 +1800,87 @@ function renderRotate() {
 
 function render() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#14213d'; ctx.fillRect(0, 0, W0, H0);
-  if (isPortraitPhone()) { renderRotate(); return; }
-  if (gameOn && S) { renderWorld(); renderHUD(); }
+  if (use3D()) ctx.clearRect(0, 0, W0, H0);
+  else { ctx.fillStyle = '#14213d'; ctx.fillRect(0, 0, W0, H0); }
+  if (isPortraitPhone()) { ctx.fillStyle = '#14213d'; ctx.fillRect(0, 0, W0, H0); renderRotate(); return; }
+  if (use3D()) {
+    if (gameOn && S) { r3d.render(frameState()); renderMarkers3D(); renderHUD(); }
+    else r3d.renderTitle(globalT);
+  } else if (gameOn && S) { renderWorld(); renderHUD(); }
   if (modal) renderModal(modal);
   renderControls();
+}
+
+// ======================================================================
+// GRÁFICOS 3D (Three.js en render3d.js)
+// ======================================================================
+const GFX_KEY = 'misionAMI_gfx';
+const GFX_NAMES = { alto: 'Alto (todo activado)', medio: 'Medio (recomendado en teléfono)', bajo: 'Bajo (sin sombras ni bloom)', '2d': '2D clásico' };
+let gfx = '2d', r3d = null;
+function loadGfx() {
+  let v = null;
+  try { v = localStorage.getItem(GFX_KEY); } catch (e) { /* */ }
+  if (!GFX_NAMES[v]) v = touchMode ? 'medio' : 'alto';
+  return v;
+}
+function init3D() {
+  gfx = loadGfx();
+  const g = document.getElementById('g');
+  if (gfx === '2d' || !g || !window.R3D || !window.R3D.supported()) { gfx = '2d'; if (g) g.style.display = 'none'; return; }
+  try {
+    r3d = window.R3D.create({ canvas: g, quality: gfx, TILE, MW, MH, T, tAt, buildings, poles, SEDS, wires, pumps, ground: ground3d });
+    r3d.resize(W0, H0);
+    window.addEventListener('resize', () => r3d && r3d.resize(W0, H0));
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', () => r3d && r3d.resize(W0, H0));
+    g.addEventListener('webglcontextlost', e => { e.preventDefault(); toast('Se perdió el contexto 3D. Recarga si la pantalla queda negra.', 5); });
+  } catch (err) {
+    console.error(err); r3d = null; gfx = '2d'; g.style.display = 'none';
+  }
+}
+const use3D = () => !!r3d;
+function frameState() {
+  return {
+    t: globalT, min: S.min, inTruck: S.inTruck, P, PT, TR, cars, npcs, cam, gps: S.gps,
+    boss: { x: SPOTS.base.x + 18, y: SPOTS.base.y - 2 },
+    sedVis: i => { const v = sedVisual(i); v.installed = ST(i).status === 'instalada'; return v; },
+  };
+}
+async function graphicsMenu() {
+  const keys = Object.keys(GFX_NAMES);
+  const c = await choose(`Gráficos (ahora: ${GFX_NAMES[gfx]}). El juego se recarga y mantiene tu avance.`, keys.map(k => (k === gfx ? '● ' : '') + GFX_NAMES[k]));
+  if (c < 0 || keys[c] === gfx) return;
+  try { localStorage.setItem(GFX_KEY, keys[c]); } catch (e) { /* */ }
+  if (gameOn && S) save();
+  location.reload();
+}
+// Marcadores dibujados sobre la escena 3D (proyectados a pantalla)
+function renderMarkers3D() {
+  uiT();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 0; i < SEDS.length; i++) {
+    const s = SEDS[i], st = ST(i);
+    const p = worldToScreen(s.px, s.py, 3.15 + Math.sin(globalT * 3 + i) * 0.06);
+    if (!p.vis || p.x < -40 || p.y < -40 || p.x > sw + 40 || p.y > sh + 40) continue;
+    const [col, g] = STATUS_STYLE[st.status];
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p.x, p.y, 11, 0, 7); ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = font(13); ctx.fillText(g, p.x, p.y + 1);
+    if (hyp(s.px - P.x, s.py - P.y) < 120 && !S.inTruck) {
+      const t = `${s.id} · ${s.kva} kVA`;
+      ctx.font = font(11); const w = ctx.measureText(t).width + 10;
+      ctx.fillStyle = 'rgba(20,33,61,.88)'; rr(p.x - w / 2, p.y - 32, w, 17, 6); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(t, p.x, p.y - 23);
+    }
+  }
+  const marker = (x, y, h, t, col) => {
+    const p = worldToScreen(x, y, h); if (!p.vis) return;
+    ctx.font = font(11); const w = ctx.measureText(t).width + 12;
+    ctx.fillStyle = col; rr(p.x - w / 2, p.y - 9, w, 18, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(t, p.x, p.y + 1);
+  };
+  marker(SPOTS.bodega.x, SPOTS.bodega.y - 8, 2.4, '📦 BODEGA', '#5d6670');
+  marker(SPOTS.base.x, SPOTS.base.y - 8, 2.2, '🏢 BASE', '#1f4fa3');
+  marker(SPOTS.pump.x, SPOTS.pump.y, 2.1, '⛽ BENCINA', '#d35400');
 }
 
 // ======================================================================
@@ -1826,6 +1913,7 @@ function showTitle() {
   const sv = loadSave();
   if (sv) opts.push({ label: `CONTINUAR (${dateStr(sv.dayIdx)})`, fn: () => startGame(sv) });
   opts.push({ label: 'NUEVA PARTIDA', fn: () => startGame(null) });
+  opts.push({ label: 'GRÁFICOS', fn: () => run(async () => { await graphicsMenu(); showTitle(); }) });
   modal = { type: 'title', options: opts, idx: 0, hits: [], res: () => {} };
 }
 
@@ -1845,6 +1933,7 @@ window.saveGame = () => { if (gameOn && !busy && !modal) save(); };
 
 genMap();
 renderBG();
+init3D();
 if (location.search.indexOf('debug') >= 0) window.__dbg = { get S() { return S; }, P, PT, TR, SEDS, get modal() { return modal; }, get busy() { return busy; } };
 initNpcs();
 showTitle();

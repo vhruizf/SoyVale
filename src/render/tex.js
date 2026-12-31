@@ -13,7 +13,7 @@ export function toTex(c, srgb = true, rep) {
   const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; } t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
 }
-function speckle(x, X, Y, w, h, col, n, sz, seed, a = 1) { x.fillStyle = col; x.globalAlpha = a; for (let i = 0; i < n; i++) { const px = X + hash(i, seed, 1) * w, py = Y + hash(i, seed, 2) * h; x.fillRect(px, py, sz, sz); } x.globalAlpha = 1; }
+function speckle(x, X, Y, w, h, col, n, sz, seed, a = 1) { n = Math.ceil(n * w * h / 576); x.fillStyle = col; x.globalAlpha = a; for (let i = 0; i < n; i++) { const px = X + hash(i, seed, 1) * w, py = Y + hash(i, seed, 2) * h; x.fillRect(px, py, sz, sz); } x.globalAlpha = 1; }
 
 /* ---------- Suelo exterior: una textura grande para todo el mapa ---------- */
 export function groundTexture(m, P = 24, K = 1) {
@@ -76,12 +76,14 @@ export function groundTexture(m, P = 24, K = 1) {
     // orilla: espuma
     if (t === 'sand' && at(i, j + 1) === 'water') { x.fillStyle = '#ffffffb0'; x.fillRect(X, Y + P - 4, P, 4); }
   }
-  // luz indirecta "horneada": oclusión suave alrededor de edificios, árboles y muebles
-  x.save(); x.globalCompositeOperation = 'multiply';
-  for (const b of m.bld) { x.filter = `blur(${P * .5 * K}px)`; x.fillStyle = '#9a8fa6'; x.fillRect((b.x - .15) * P, (b.y - .1) * P, (b.w + .3) * P, (b.h + .35) * P); }
-  x.filter = `blur(${P * .25 * K}px)`;
-  for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) { const o = m.o[gi(m, i, j)]; if (o === 'tree' || o === 'palm' || o === 'bush') { x.fillStyle = '#b0a8b8'; x.beginPath(); x.arc((i + .5) * P, (j + .55) * P, P * (o === 'bush' ? .45 : .6), 0, 7); x.fill(); } }
-  x.restore(); x.filter = 'none';
+  // luz indirecta "horneada": oclusión suave alrededor de edificios, árboles y muebles. Se dibuja en una capa
+  // pequeña (4 px por casilla), se desenfoca una sola vez y se multiplica ampliada sobre el suelo.
+  const A = 4, ac = canvas(m.w * A, m.h * A), ax = ac.getContext('2d'); ax.fillStyle = '#fff'; ax.fillRect(0, 0, ac.width, ac.height);
+  ax.fillStyle = '#9a8fa6'; for (const b of m.bld) ax.fillRect((b.x - .15) * A, (b.y - .1) * A, (b.w + .3) * A, (b.h + .35) * A);
+  ax.fillStyle = '#b0a8b8';
+  for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) { const o = m.o[gi(m, i, j)]; if (o === 'tree' || o === 'palm' || o === 'bush') { ax.beginPath(); ax.arc((i + .5) * A, (j + .55) * A, A * (o === 'bush' ? .45 : .6), 0, 7); ax.fill(); } }
+  const bc = canvas(ac.width, ac.height), bx = bc.getContext('2d'); bx.filter = `blur(${A * .45}px)`; bx.drawImage(ac, 0, 0);
+  x.save(); x.globalCompositeOperation = 'multiply'; x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(bc, 0, 0, W, H); x.restore();
   return toTex(c);
 }
 

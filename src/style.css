@@ -140,3 +140,16 @@ body.touch:not(.ingame) #ctl{display:none}
 .chatin{display:flex;gap:.4em}
 .quick .btn,.chatin .btn,.typebox .btn{width:auto;display:inline-block;flex:none}
 .chatin input,.typebox input{flex:1 1 auto;width:auto}
+
+/* ---- ubicación y tamaño de controles ---- */
+#stick,#bA,#bB,#bM{scale:var(--ctl,1)}
+#stick{transform-origin:0 100%}#bA,#bB,#bM{transform-origin:100% 100%}
+body.ctl-izq #stick{left:auto;right:calc(18px + env(safe-area-inset-right));transform-origin:100% 100%}
+body.ctl-izq #bA{right:auto;left:calc(16px + env(safe-area-inset-left));transform-origin:0 100%}
+body.ctl-izq #bB{right:auto;left:calc(90px + env(safe-area-inset-left));transform-origin:0 100%}
+body.ctl-izq #bM{right:auto;left:calc(16px + env(safe-area-inset-left));transform-origin:0 100%}
+body.ctl-izq #hint{right:auto;left:1em}
+body.ctl-edit #ctl{display:block!important}
+body.ctl-edit #stick,body.ctl-edit .gb{outline:3px dashed #ffd34d;outline-offset:4px;cursor:move}
+#ctledit{position:fixed;inset:0;z-index:29;background:#1d143355;pointer-events:none;display:flex;justify-content:center;align-items:flex-start;padding-top:4vh}
+#ctledit .box{pointer-events:auto;padding:.7em 1.2em;text-align:center}#ctledit .btn{width:auto;display:inline-block;margin:.5em .3em 0}

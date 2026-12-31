@@ -6,7 +6,7 @@ import { buildAll, MAPS } from './world/maps.js';
 import { initEngine, setWorld, frame, E } from './render/engine.js';
 import { setPortraitResolver, setNameColor, renderPortrait, H, toast } from './ui/ui.js';
 import { loginScreen, slotScreen, charScreen, hideScreens } from './ui/screens.js';
-import { setupTouch, setPressHandler, axis, IN } from './game/input.js';
+import { setupTouch, setPressHandler, axis, IN, applyCtl } from './game/input.js';
 import { W, updatePlayer, updateNPCs, updateTraffic } from './game/sim.js';
 import { G, enterMap, interact, pressB, phoneMenu, gameTick, hud, chapterCard, applyQuality, talkTo } from './game/game.js';
 import { PCS, pc, NPCS, LOOK, COLORS, playerLook } from './game/people.js';
@@ -14,7 +14,7 @@ import { CHAPTERS } from './game/story.js';
 
 buildAll();
 initEngine($('gl'));
-setupTouch();
+setupTouch(); applyCtl(); addEventListener('resize', () => applyCtl());
 setPortraitResolver(name => {
   if (name === pc().name || name === pc().short) return { look: playerLook(), right: 1 };
   const n = NPCS.find(q => q.name === name); if (n) return n.animal ? { animal: n.animal, col: n.col } : { look: LOOK[n.look] };
@@ -64,5 +64,5 @@ async function start(isNew) {
 }
 requestAnimationFrame(loop);
 boot();
-window.__game = { S: () => S, W, G, MAPS, enterMap, interact, pressB, phoneMenu, talkTo };
+window.__game = { S: () => S, W, G, MAPS, enterMap, interact, pressB, phoneMenu, talkTo, E };
 void clamp; void playMusic;

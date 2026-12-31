@@ -41,14 +41,9 @@ function buildOutdoor(m, group, lamps, anim, neon, glow, lampMat, env) {
   const R = env && env.r, maxT = R ? R.capabilities.maxTextureSize : 4096, K = Math.max(1, Math.min(5 / 3, maxT / (Math.max(m.w, m.h) * 24))); const gt = groundTexture(m, 24, K); if (R) gt.anisotropy = R.capabilities.getMaxAnisotropy();
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshStandardMaterial({ map: gt, roughness: .92 }));
   ground.rotation.x = -Math.PI / 2; ground.position.set(m.w / 2, 0, m.h / 2); ground.receiveShadow = true; group.add(ground);
-  const outer = new THREE.Mesh(new THREE.PlaneGeometry(m.w + 160, m.h + 160), new THREE.MeshStandardMaterial({ color: m.beach ? '#2aa6e0' : '#6cc24e', roughness: 1 }));
-  outer.rotation.x = -Math.PI / 2; outer.position.set(m.w / 2, -.02, m.h / 2); outer.receiveShadow = true; group.add(outer);
-  // calles que siguen más allá del borde
-  for (const ln of m.lanes) if (ln.type === 'car' && ln.dir === 1) {
-    const rm = new THREE.MeshStandardMaterial({ color: '#5a5d66', roughness: .9 });
-    if (ln.axis === 'x') for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(80, 4), rm); p.rotation.x = -Math.PI / 2; p.position.set(s < 0 ? -40 : m.w + 40, -.01, ln.c - 1); p.receiveShadow = true; group.add(p); }
-    else for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(4, 80), rm); p.rotation.x = -Math.PI / 2; p.position.set(ln.c - 1, -.01, s < 0 ? -40 : m.h + 40); p.receiveShadow = true; group.add(p); }
-  }
+  const outer = new THREE.Mesh(new THREE.PlaneGeometry(m.w + 160, m.h + 160), new THREE.MeshStandardMaterial({ color: m.beach ? '#f0d494' : '#6cc24e', roughness: 1 }));
+  outer.rotation.x = -Math.PI / 2; outer.position.set(m.w / 2, -.04, m.h / 2); outer.receiveShadow = true; group.add(outer);
+  buildSurroundings(m, group, lamps, anim, neon, glow, lampMat, env);
   // agua brillante (refleja el cielo con el mapa de entorno)
   const water = [];
   for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) if (m.g[gi(m, i, j)] === 'water') water.push(M(i + .5, -.06, j + .5, 1, 1, 1, 0, -Math.PI / 2));
@@ -72,6 +67,78 @@ function buildOutdoor(m, group, lamps, anim, neon, glow, lampMat, env) {
   buildProps(m, group, lamps, anim, glow, lampMat);
   for (const o of m.objs) buildBig(o, group, anim, glow, lamps);
 }
+
+/* ---------- Alrededores: la ciudad continúa más allá de la zona jugable ---------- */
+// Se genera un mapa virtual más grande (con un anillo de P casillas): las calles siguen hacia afuera con sus
+// ciclovías y veredas, y el resto se llena con manzanas de edificios, casas, árboles y faroles. Se dibuja con el
+// mismo pipeline que la ciudad (textura de suelo, edificios, props), pero sin colisiones ni NPCs.
+const RING = 28;
+function buildSurroundings(m, group, lamps, anim, neon, glow, lampMat, env) {
+  const P = RING, W = m.w + P * 2, H = m.h + P * 2;
+  const ext = { id: m.id + '_ext', w: W, h: H, g: Array(W * H).fill(m.beach ? 'sand' : 'grass'), o: Array(W * H).fill(null), bld: [] };
+  const inner = (i, j, pad = 0) => i >= P - pad && j >= P - pad && i < P + m.w + pad && j < P + m.h + pad;
+  const set = (i, j, t) => { if (i >= 0 && j >= 0 && i < W && j < H && !inner(i, j)) ext.g[j * W + i] = t; };
+  const G = (i, j) => i < 0 || j < 0 || i >= W || j >= H ? 'x' : ext.g[j * W + i];
+  const R = hashRand(m.w * 131 + m.h);
+  // mar al sur en la playa
+  if (m.beach) for (let j = P + m.h; j < H; j++) for (let i = 0; i < W; i++) set(i, j, 'water');
+  // calles: deducidas de los carriles de autos (carril -1 está en y0 + 2.5)
+  const sx = [], sy = [];
+  for (const ln of m.lanes) if (ln.type === 'car' && ((ln.axis === 'x' && ln.dir === -1) || (ln.axis === 'y' && ln.dir === 1))) (ln.axis === 'x' ? sy : sx).push(Math.round(ln.c - 2.5));
+  const prof = ['side', 'bike', 'road', 'road', 'bike', 'side'];
+  for (const y0 of sy) for (let i = 0; i < W; i++) prof.forEach((t, k) => { const j = P + y0 + k; if (G(i, j) !== 'water') set(i, j, t); });
+  for (const x0 of sx) for (let j = 0; j < H; j++) prof.forEach((t, k) => { const i = P + x0 + k; if (G(i, j) !== 'water') set(i, j, t); });
+  // una avenida perimetral a 10 casillas del borde, para que las calles no terminen en el pasto
+  if (!m.beach) {
+    const y1 = P - 10, y2 = P + m.h + 4, x1 = P - 10, x2 = P + m.w + 4;
+    for (let i = x1; i < x2 + 6; i++) for (const y0 of [y1, y2]) prof.forEach((t, k) => set(i, y0 + k, t));
+    for (let j = y1; j < y2 + 6; j++) for (const x0 of [x1, x2]) prof.forEach((t, k) => set(x0 + k, j, t));
+    // cruces: calzada en el centro y paso de cebra en los bordes
+    const xs = [x1, x2, ...sx.map(x => P + x)], ys = [y1, y2, ...sy.map(y => P + y)];
+    for (const x0 of xs) for (const y0 of ys) {
+      if (inner(x0 + 2, y0 + 2)) continue;
+      const ix = [x0 + 1, x0 + 2, x0 + 3, x0 + 4], iy = [y0 + 1, y0 + 2, y0 + 3, y0 + 4];
+      const hasH = G(x0 - 1, y0 + 2) === 'road' || G(x0 + 6, y0 + 2) === 'road', hasV = G(x0 + 2, y0 - 1) === 'road' || G(x0 + 2, y0 + 6) === 'road';
+      if (!(hasH && hasV)) continue;
+      for (const y of iy) for (const x of ix) set(x, y, 'road');
+      for (const x of ix) { if (G(x, y0 - 1) === 'bike') set(x, y0, 'cross'); if (G(x, y0 + 6) === 'bike') set(x, y0 + 5, 'cross'); }
+      for (const y of iy) { if (G(x0 - 1, y) === 'bike') set(x0, y, 'cross'); if (G(x0 + 6, y) === 'bike') set(x0 + 5, y, 'cross'); }
+    }
+  }
+  // manzanas: edificios y casas donde haya pasto libre (dejando la franja de árboles junto a la ciudad)
+  const free = (x, y, w, h) => { for (let j = y - 1; j <= y + h; j++) for (let i = x - 1; i <= x + w; i++) { if (inner(i, j, 2) || G(i, j) !== (m.beach ? 'sand' : 'grass')) return false; } return true; };
+  const WALLS = ['#f3e6d6', '#ffd9c2', '#d8ecf7', '#fbe7a1', '#e6dcf5', '#f7c9c9', '#cfe8d0', '#eadfce', '#c9d6e8'];
+  const ROOFS = ['#e2655f', '#7a6cc4', '#4f9bd9', '#e8925a', '#5fae7a', '#a0626c', '#8a8f9c'];
+  for (let tries = 0; tries < 900 && ext.bld.length < (m.beach ? 14 : 36); tries++) {
+    const house = R() < .4, w = house ? 3 + Math.floor(R() * 2) : 4 + Math.floor(R() * 5), h = house ? 3 : 4 + Math.floor(R() * 3);
+    const x = Math.floor(R() * (W - w)), y = Math.floor(R() * (H - h));
+    if (!free(x, y, w, h) || (m.beach && y + h > P + 4)) continue;
+    const dist = Math.max(P - x - w, x - P - m.w, P - y - h, y - P - m.h, 0);
+    const b = { x, y, w, h, floors: house ? 1 + (R() < .3) : Math.min(8, 2 + Math.floor(R() * 3 + dist / 6)), wall: WALLS[Math.floor(R() * WALLS.length)], roof: ROOFS[Math.floor(R() * ROOFS.length)], kind: house ? 'house' : null, door: Math.floor(w / 2), awning: !house && R() < .35 ? ROOFS[Math.floor(R() * ROOFS.length)] : null };
+    ext.bld.push(b);
+    for (let j = y - 1; j <= y + h; j++) for (let i = x - 1; i <= x + w; i++) set(i, j, house ? 'path' : 'side');
+  }
+  // árboles, arbustos y flores en el pasto restante; faroles e hidrantes en las veredas
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    if (inner(i, j, 1)) continue; const t = G(i, j), k = j * W + i, r = R();
+    if (t === 'grass') { if (r < .16) ext.o[k] = 'tree'; else if (r < .2) ext.o[k] = 'bush'; else if (r < .215) ext.o[k] = 'fbed'; }
+    else if (t === 'sand' && r < .018 && G(i, j + 2) !== 'water') ext.o[k] = 'palm';
+    else if (t === 'side') {
+      const nearRoad = ['bike'].includes(G(i + 1, j)) || ['bike'].includes(G(i - 1, j)) || ['bike'].includes(G(i, j + 1)) || ['bike'].includes(G(i, j - 1));
+      if (nearRoad && (i + j) % 7 === 0) ext.o[k] = 'lamp'; else if (nearRoad && (i * 3 + j) % 23 === 0) ext.o[k] = 'hydr'; else if (!nearRoad && r < .05) ext.o[k] = 'tree';
+    }
+  }
+  // dibujar: suelo del anillo (debajo del suelo principal), edificios y props, desplazados -P
+  const off = new THREE.Group(); off.position.set(-P, 0, -P); group.add(off);
+  const gt = groundTexture(ext, 12, 1); const Rr = env && env.r; if (Rr) gt.anisotropy = Rr.capabilities.getMaxAnisotropy();
+  const gm = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map: gt, roughness: .92 }));
+  gm.rotation.x = -Math.PI / 2; gm.position.set(W / 2, -.012, H / 2); gm.receiveShadow = true; off.add(gm);
+  for (const b of ext.bld) buildBuilding(b, off, neon, glow, anim, env);
+  const extLamps = [];
+  buildProps(ext, off, extLamps, anim, glow, lampMat);
+  for (const l of extLamps) lamps.push({ x: l.x - P, y: l.y, z: l.z - P });
+}
+function hashRand(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
 
 /* ---------- Edificios ---------- */
 function buildBuilding(b, group, neon, glow, anim, env) {

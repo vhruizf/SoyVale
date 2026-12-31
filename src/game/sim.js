@@ -30,12 +30,38 @@ export function moveBody(m, b, vx, vy, dt, r = .28, mode) {
   return hit;
 }
 
+/* ---------- cuerpos: personas, animales y vehículos ocupan espacio ---------- */
+export function bodies(skip) {
+  const out = [];
+  for (const n of W.npcs) if (n !== skip && !n.follow) out.push({ x: n.x, y: n.y, r: n.def.animal ? .22 : .3, ref: n });
+  for (const a of W.traffic) {
+    if (a === skip) continue; const q = lanePos(a);
+    if (a.kind === 'car') { const ax = a.lane.axis === 'x', hl = Math.max(0, (a.len || 1.8) / 2 - .45); for (const o of [-hl, 0, hl]) out.push({ x: q.x + (ax ? o : 0), y: q.y + (ax ? 0 : o), r: .5, ref: a }); }
+    else out.push({ x: q.x, y: q.y, r: a.kind === 'ped' ? .28 : .34, ref: a });
+  }
+  return out;
+}
+// empuja el cuerpo b fuera de los demás, sin meterlo en paredes
+export function separate(m, b, r, list, mode) {
+  let hit = false;
+  for (const o of list) {
+    let dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy); const min = r + o.r; if (d >= min) continue;
+    if (d < 1e-4) { dx = 1; dy = 0; d = 1; } hit = true;
+    const push = min - d, nx = b.x + dx / d * push, ny = b.y + dy / d * push;
+    if (!collide(m, nx, b.y, r, mode)) b.x = nx; if (!collide(m, b.x, ny, r, mode)) b.y = ny;
+  }
+  return hit;
+}
+const overlaps = (x, y, r, list) => list.some(o => Math.hypot(x - o.x, y - o.y) < r + o.r);
+
 /* ---------- jugador ---------- */
 export function spawnPlayer() {
   if (W.player) removeActor(W.player.o);
   if (W.pv) { removeActor(W.pv); W.pv = null; }
   const o = makeHuman(playerLook(), { skates: S.veh.mode === 'skate' }); addActor(o);
   W.player = { o, x: S.x, y: S.y, dir: S.dir || 0, vx: 0, vy: 0, speed: 0, mode: S.veh.mode || 'walk' };
+  // si el punto de aparición quedó dentro de algo sólido, buscar el lugar libre más cercano
+  const P0 = W.player, rr = .27; if (collide(W.map, P0.x, P0.y, rr)) { outer: for (let rad = .5; rad < 6; rad += .5) for (let a = 0; a < 16; a++) { const x = P0.x + Math.cos(a / 16 * Math.PI * 2) * rad, y = P0.y + Math.sin(a / 16 * Math.PI * 2) * rad; if (!collide(W.map, x, y, rr)) { P0.x = x; P0.y = y; S.x = x; S.y = y; break outer; } } }
   if (!W.map.outdoor && W.player.mode !== 'walk' && W.player.mode !== 'skate') W.player.mode = 'walk';
   setMode(W.player.mode, true);
 }
@@ -61,7 +87,9 @@ export function updatePlayer(dt, ax, run) {
   const acc = p.mode === 'walk' ? 14 : p.mode === 'car' ? 5 : 7, tx = ax.x * sp * ax.m, ty = ax.y * sp * ax.m;
   const k = 1 - Math.exp(-acc * dt); p.vx += (tx - p.vx) * k; p.vy += (ty - p.vy) * k;
   const ox = p.x, oy = p.y;
-  const hit = moveBody(m, p, p.vx, p.vy, dt, p.mode === 'car' ? .42 : .26, p.mode === 'car' ? 'car' : null);
+  const pr = p.mode === 'car' ? .42 : .26, pm = p.mode === 'car' ? 'car' : null;
+  let hit = moveBody(m, p, p.vx, p.vy, dt, pr, pm);
+  if (separate(m, p, pr, bodies(), pm)) hit = true;
   const moved = dist(ox, oy, p.x, p.y); p.speed = moved / Math.max(dt, 1e-4);
   if (hit && p.speed < .3 && ax.m > .5 && W.t - (p.bumpT || 0) > .6) { p.bumpT = W.t; if (p.mode === 'car') sfx('bump'); }
   if (ax.m > .1) { const a = Math.atan2(p.vx, p.vy); let d = a - p.dir; d = Math.atan2(Math.sin(d), Math.cos(d)); p.dir += d * (1 - Math.exp(-(p.mode === 'car' ? 6 : 14) * dt)); }
@@ -88,6 +116,8 @@ export function spawnNPCs() {
     if (!npcActive(def)) continue; const s = schedFor(def); if (!s || s.map !== W.map.id) continue;
     const o = def.animal ? makeAnimal(def.animal, def.col) : makeHuman(lookOf(def)); addActor(o);
     const n = { def, id: def.id, o, x: s.x + .5, y: s.y + .5, hx: s.x + .5, hy: s.y + .5, wr: s.wr, dir: 0, tx: null, ty: null, wait: Math.random() * 3, speed: 0, phase: Math.random() * 6 };
+    const m = W.map; if (m.indoor && Math.abs(n.x - m.ex - .5) < 1.7 && n.y > m.h - 3.2) { n.y = n.hy = m.h - 3.6; n.wr = Math.min(n.wr || 0, 1); }
+    if (collide(m, n.x, n.y, .22)) { for (let rad = .5; rad < 5; rad += .5) { let ok = false; for (let a = 0; a < 12; a++) { const x = n.x + Math.cos(a * .5236) * rad, y = n.y + Math.sin(a * .5236) * rad; if (!collide(m, x, y, .22)) { n.x = n.hx = x; n.y = n.hy = y; ok = true; break; } } if (ok) break; } }
     o.position.set(n.x, 0, n.y); W.npcs.push(n);
   }
 }
@@ -96,13 +126,15 @@ export function refreshNPCs() { // cambia de lugar según la hora
   if ([...want].some(id => !have.has(id)) || [...have].some(id => !want.has(id))) spawnNPCs();
 }
 export function updateNPCs(dt) {
-  const p = W.player;
+  const p = W.player; const others = n => [{ x: p.x, y: p.y, r: p.mode === 'car' ? .55 : .3 }, ...W.npcs.filter(o => o !== n && !o.follow).map(o => ({ x: o.x, y: o.y, r: o.def.animal ? .2 : .28 }))];
   for (const n of W.npcs) {
     if (W.talkNpc === n) { const a = Math.atan2(p.x - n.x, p.y - n.y); n.dir += Math.atan2(Math.sin(a - n.dir), Math.cos(a - n.dir)) * .2; n.speed = 0; }
-    else if (n.follow) { const d = dist(n.x, n.y, p.x, p.y); if (d > 1.2) { const s = Math.min(SPEED.run * 1.1, d * 2); const vx = (p.x - n.x) / d * s, vy = (p.y - n.y) / d * s; const ox = n.x, oy = n.y; moveBody(W.map, n, vx, vy, dt, .2); n.speed = dist(ox, oy, n.x, n.y) / dt; n.dir = Math.atan2(vx, vy); if (d > 8) { n.x = p.x - Math.sin(p.dir); n.y = p.y - Math.cos(p.dir); } } else n.speed = 0; }
+    else if (n.follow) { const d = dist(n.x, n.y, p.x, p.y); if (d > 1.2) { const s = Math.min(SPEED.run * 1.1, d * 2); const vx = (p.x - n.x) / d * s, vy = (p.y - n.y) / d * s; const ox = n.x, oy = n.y; if (!overlaps(n.x + vx * dt, n.y + vy * dt, .2, others(n).slice(1))) moveBody(W.map, n, vx, vy, dt, .2); n.speed = dist(ox, oy, n.x, n.y) / dt; n.dir = Math.atan2(vx, vy); if (d > 8) { n.x = p.x - Math.sin(p.dir); n.y = p.y - Math.cos(p.dir); } } else n.speed = 0; }
     else if (n.wr > 0) {
       if (n.tx == null) { n.wait -= dt; if (n.wait <= 0) { n.tx = n.hx + (Math.random() * 2 - 1) * n.wr; n.ty = n.hy + (Math.random() * 2 - 1) * n.wr; } n.speed = 0; }
-      else { const d = dist(n.x, n.y, n.tx, n.ty); if (d < .15) { n.tx = null; n.wait = 1.5 + Math.random() * 4; } else { const s = n.def.animal ? 1.4 : 1.2, vx = (n.tx - n.x) / d * s, vy = (n.ty - n.y) / d * s; const ox = n.x, oy = n.y; if (moveBody(W.map, n, vx, vy, dt, .22) && dist(ox, oy, n.x, n.y) < .001) n.tx = null; n.speed = dist(ox, oy, n.x, n.y) / dt; n.dir = Math.atan2(vx, vy); } }
+      else { const d = dist(n.x, n.y, n.tx, n.ty); if (d < .15) { n.tx = null; n.wait = 1.5 + Math.random() * 4; } else { const s = n.def.animal ? 1.4 : 1.2, vx = (n.tx - n.x) / d * s, vy = (n.ty - n.y) / d * s; const ox = n.x, oy = n.y;
+        if (overlaps(n.x + vx * dt * 4, n.y + vy * dt * 4, n.def.animal ? .2 : .28, others(n))) { n.tx = null; n.wait = .8 + Math.random() * 1.5; }
+        else if (moveBody(W.map, n, vx, vy, dt, .22) && dist(ox, oy, n.x, n.y) < .001) n.tx = null; n.speed = dist(ox, oy, n.x, n.y) / dt; n.dir = Math.atan2(vx, vy); } }
     } else n.speed = 0;
     n.o.position.set(n.x, 0, n.y); n.o.rotation.y = n.dir;
   }
@@ -135,7 +167,7 @@ export function updateTraffic(dt) {
     // el jugador tiene prioridad (cruces peatonales)
     const pos = lanePos(a); const ahead = { x: pos.x + (l.axis === 'x' ? dir : 0) * 1.2, y: pos.y + (l.axis === 'y' ? dir : 0) * 1.2 };
     const pd = dist(ahead.x, ahead.y, p.x, p.y);
-    if (pd < (a.kind === 'car' ? 1.3 : .9) && a.kind !== 'ped') { gap = 0; if (a.kind === 'car' && W.t - (a.honk || 0) > 4 && p.mode !== 'car') { a.honk = W.t; if (dist(pos.x, pos.y, p.x, p.y) < 6) sfx('honk'); } }
+    if (pd < (a.kind === 'car' ? 1.3 : a.kind === 'ped' ? .75 : .9)) { gap = 0; if (a.kind === 'car' && W.t - (a.honk || 0) > 4 && p.mode !== 'car' && a.v > .5) { a.honk = W.t; if (dist(pos.x, pos.y, p.x, p.y) < 6) sfx('honk'); } }
     // ceder en intersecciones (prioridad por id, con tiempo máximo)
     if (a.kind === 'car') {
       let block = false;

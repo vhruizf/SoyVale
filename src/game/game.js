@@ -7,9 +7,10 @@ import { makeCar, makeAnimal } from '../render/chars.js';
 import { say, ask, choose, panel, toast, banner, transition, hideDlg, H, pushH, popH } from '../ui/ui.js';
 import { sfx, playMusic, setVolume } from '../core/audio.js';
 import { W, spawnPlayer, spawnNPCs, spawnTraffic, spawnCans, setMode, front, npcNear, nearObj, nearFurn, setMarker, clearMarker, refreshNPCs, rebuildPlayer, RENT, FUEL } from './sim.js';
-import { NPCS, npcById, pc, fmt, LINES, INTRO, EVENTS, GIFTS, NAMES, friends, COLORS } from './people.js';
+import { NPCS, npcById, schedFor, pc, fmt, LINES, INTRO, EVENTS, GIFTS, NAMES, friends, COLORS } from './people.js';
 import { CHAPTERS, SIDE, R, curCh, curStep, objective, sideStep, activeSides, availSide, hintFor } from './story.js';
 import { IT, SHOPS, SELLERS } from './items.js';
+import { ctlPrefs, saveCtl, editCtl } from './input.js';
 import { rhythmGame, orderGame, timingGame, mashGame, changeGame } from './mini.js';
 import { reply, TOPICS, typeText, chatFriends, pushMsg, unreadTotal, spontaneous, chatName } from './chat.js';
 
@@ -32,17 +33,52 @@ export function enterMap(id, x, y, opts = {}) {
   playMusic(m.music); if (!opts.quiet) banner(m.name); hud();
   if (Date.now() - G.lastSave > 30000) { writeSave(); G.lastSave = Date.now(); }
 }
-function isOpen(b) { const h = hour(); const [a, c] = b.open || [0, 24]; return a < c ? h >= a && h < c : h >= a || h < c; }
+/* ---------- Horarios, días de cierre y feriados ---------- */
+// Día de la semana: 0 = lunes … 6 = domingo. Los feriados se repiten en un ciclo de 28 días.
+const dow = () => (S.day - 1) % 7;
+const WEEK_CLOSED = { school: [5, 6], correo: [6], bikeshop: [6], hair: [0], music: [6], pets: [6], surf: [0] };
+export const FESTS = [
+  { d: 5, n: 'Feriado nacional', close: ['school', 'correo', 'bikeshop', 'hair', 'music'] },
+  { d: 11, n: 'Fumigación anual', close: ['cinema'] },
+  { d: 15, n: 'Fiesta privada de cumpleaños', close: ['rink'], from: 18 },
+  { d: 19, n: 'Inventario', close: ['market', 'shop'] },
+  { d: 26, n: 'Día del Patinaje (entrada libre)', close: [] },
+];
+export const festToday = () => FESTS.find(f => f.d === (S.day - 1) % 28 + 1);
+const HOMES = ['home', 'homeL', 'homeM'];
+const fmtH = h => `${h % 24}:00`;
+// ¿Lo necesita una misión en curso? Entonces se ignoran días de cierre y feriados (nunca bloquear la historia).
+function questNeeds(to) {
+  const steps = [curStep(), ...activeSides().map(q => sideStep(q))].filter(Boolean);
+  return steps.some(st => st.at?.map === to || (st.talk && schedFor(npcById(R(st.talk)) || {})?.map === to));
+}
+export function closedReason(b) {
+  if (HOMES.includes(b.to)) { if (b.to !== pc().home && !S.flags['visit_' + b.to] && (hour() < 9 || hour() >= 21)) return 'Es muy tarde para visitar. Vuelve entre 9:00 y 21:00.'; return null; }
+  const h = hour(), [a, c] = b.open || [0, 24], inHours = a < c ? h >= a && h < c : h >= a || h < c;
+  if (!inHours) return `${b.n} está cerrado. Horario: ${fmtH(a)} a ${fmtH(c)}.`;
+  if (questNeeds(b.to)) return null;
+  const f = festToday(); if (f && f.close.includes(b.to) && h >= (f.from || 0)) return `${b.n} está cerrado hoy por ${f.n.toLowerCase()}.`;
+  if ((WEEK_CLOSED[b.to] || []).includes(dow())) return `${b.n} cierra los ${DAYN[dow()].toLowerCase()}. Vuelve otro día.`;
+  return null;
+}
+// La puerta es sólida: se entra empujando hacia ella desde la vereda (nunca se puede quedar a medio entrar).
+function doorAhead() {
+  const p = W.player, m = W.map; if (!p || !m.outdoor) return null;
+  for (const b of m.bld) { const dx = b.x + b.door + .5, dy = b.y + b.h; if (Math.abs(p.x - dx) < .62 && p.y > dy && p.y - dy < .5) return b; }
+  return null;
+}
 let lastWarp = '';
 function checkWarps() {
-  const p = W.player, m = W.map; if (!p || G.busy) return; const k = Math.floor(p.x) + ',' + Math.floor(p.y); if (k === lastWarp) return; lastWarp = k;
+  const p = W.player, m = W.map; if (!p || G.busy) return;
+  const b = doorAhead();
+  if (b && p.vy < -.6 && p.mode !== 'car' && W.t > (G.doorCool || 0)) {
+    const why = closedReason(b);
+    if (why) { if (W.t - (G.closedT || 0) > 2.5) { G.closedT = W.t; sfx('bump'); toast('🔒 ' + why); } return; }
+    const r = MAPS[b.to]; sfx('door'); G.doorCool = W.t + 1.2; busy(() => transition(() => enterMap(b.to, r.ex + .5, r.h - 1.6), b.n)); return;
+  }
+  const k = Math.floor(p.x) + ',' + Math.floor(p.y); if (k === lastWarp) return; lastWarp = k;
   const w = m.warps[k]; if (!w) return;
-  if (w.door) {
-    const b = w.b; if (W.player.mode === 'car') return;
-    if (!isOpen(b) && !['home', 'homeL', 'homeM'].includes(b.to)) { toast(`${b.n} está cerrado (abre ${b.open[0]}:00 - ${b.open[1] % 24}:00)`); return; }
-    if (['home', 'homeL', 'homeM'].includes(b.to) && b.to !== pc().home && !S.flags['visit_' + b.to]) { if (hour() < 9 || hour() >= 21) { toast('Es muy tarde para visitar.'); return; } }
-    const r = MAPS[b.to]; sfx('door'); busy(() => transition(() => enterMap(b.to, r.ex + .5, r.h - 1.6), b.n));
-  } else if (w.exit && m.out) { sfx('door'); const o = m.out; busy(() => transition(() => enterMap(o.map, o.x, o.y + .3, { quiet: 1 }))); }
+  if (w.exit && m.out) { sfx('door'); const o = m.out; G.doorCool = W.t + 1.2; busy(() => transition(() => { enterMap(o.map, o.x, o.y + .3, { quiet: 1 }); W.player.dir = 0; W.player.vx = W.player.vy = 0; G.doorCool = W.t + 1.2; })); }
 }
 function checkEdges() {
   const p = W.player, m = W.map; if (!m.outdoor || !m.exits || G.busy) return;
@@ -382,7 +418,7 @@ export async function sleep() {
     if (S.veh.rent) endRent(true);
     const home = pc().home, r = MAPS[home]; const sp = pc().spawn; enterMap(home, sp[0], sp[1], { quiet: 1 }); writeSave();
   }, `${DAYN[(S.day) % 7]} · Día ${S.day + 1}`, 1300);
-  toast('💾 Partida guardada');
+  toast('💾 Partida guardada'); const f = festToday(); if (f) setTimeout(() => toast(`🎉 Hoy: ${f.n}${f.close.length ? ' (algunos locales cierran)' : ''}`), 1500);
 }
 let minAcc = 0;
 export function timeTick(dt) {
@@ -411,7 +447,8 @@ function hintTick() {
   const el = $('hint'); if (G.busy || H.length || !W.player) { el.hidden = true; return; }
   const p = W.player, f = front(.85); let t = '';
   const n = npcNear(f.x, f.y, 1.1) || npcNear(p.x, p.y, .9);
-  if (n && p.mode !== 'car') t = `A · Hablar con ${n.def.name}`;
+  const db = doorAhead(); if (n && p.mode !== 'car') t = `A · Hablar con ${n.def.name}`;
+  else if (db && p.mode !== 'car') { const why = closedReason(db); t = why ? '🔒 ' + why : `↑ Entrar a ${db.n}`; }
   else if (W.map.outdoor) { const o = nearObj(f.x, f.y, null, 1) || nearObj(p.x, p.y, null, .9); if (G.parked && S.veh.car && p.mode !== 'car' && dist(p.x, p.y, S.veh.car.pos.x, S.veh.car.pos.y) < 1.8) t = 'A · Subir al auto'; else if (o && o.k === 'rental') t = p.mode === 'scooter' ? 'A · Devolver scooter' : 'A · Arrendar scooter'; else if (o && ['sign', 'board', 'plot', 'rock', 'pump', 'mail', 'tickets', 'ringtoss', 'bench'].includes(o.k)) t = 'A · Mirar'; else { const big = nearFurn(p.x, p.y, 2.2); if (big && ['ferris', 'carousel', 'coaster'].includes(big.k)) t = 'A · Subir al juego'; } if (p.mode === 'car' && nearObj(p.x, p.y, ['pump'], 1.8)) t = 'A · Cargar bencina'; }
   else { const fu = nearFurn(f.x, f.y, .9) || nearFurn(p.x, p.y, .8); if (fu && !['rug', 'window', 'poster', 'plant', 'chair', 'table', 'tableR', 'rack', 'shelf', 'counter', 'kcounter', 'bench', 'sofa', 'banner', 'clock', 'speaker', 'stage', 'neonsign', 'foam', 'skatewall', 'shopfront', 'foodcourt', 'escalator', 'fountainI', 'parcels', 'bikerack', 'toolwall', 'fridgewall', 'icecase', 'popcorn', 'register', 'desk', 'sdesk', 'tdesk', 'mixer', 'amp', 'disco', 'surfboard', 'boards', 'salon', 'sink', 'mannequin', 'racks2', 'fruit', 'foodshelf', 'claw', 'stove', 'coffee'].includes(fu.k)) t = 'A · Usar'; }
   el.hidden = !t; el.textContent = t;
@@ -495,11 +532,23 @@ async function mapPanel() {
   });
 }
 async function optionsMenu() {
-  const opts = [`🔊 Sonido: ${S.sound !== false ? 'Sí' : 'No'}`, `✨ Calidad gráfica: ${['Baja', 'Media', 'Alta'][S.quality ?? 2]}`, '📤 Exportar partida (archivo)', 'Volver'];
-  const i = await choose(opts, { cancel: 3, pos: 'menu' });
+  const cp = ctlPrefs(), CM = { der: 'Movimiento a la izquierda', izq: 'Movimiento a la derecha', libre: 'Libre' };
+  const opts = [`🔊 Sonido: ${S.sound !== false ? 'Sí' : 'No'}`, `✨ Calidad gráfica: ${['Baja', 'Media', 'Alta'][S.quality ?? 2]}`, '📤 Exportar partida (archivo)', `🎮 Controles: ${CM[cp.mode]}`, 'Volver'];
+  const i = await choose(opts, { cancel: 4, pos: 'menu' });
+  if (i === 3) return controlsMenu();
   if (i === 0) { S.sound = S.sound === false; setVolume(S.sound); }
   if (i === 1) { S.quality = ((S.quality ?? 2) + 1) % 3; applyQuality(); toast('Calidad: ' + ['Baja', 'Media', 'Alta'][S.quality]); }
   if (i === 2) exportSave();
+}
+async function controlsMenu() {
+  for (; ;) {
+    const cp = ctlPrefs(), SZ = [[.8, 'Pequeño'], [1, 'Normal'], [1.25, 'Grande']], sz = SZ.find(z => z[0] === cp.size) || SZ[1];
+    const opts = [{ label: '🕹️ Movimiento a la izquierda', sub: 'acciones a la derecha' + (cp.mode === 'der' ? ' ✓' : '') }, { label: '🕹️ Movimiento a la derecha', sub: 'acciones a la izquierda' + (cp.mode === 'izq' ? ' ✓' : '') }, { label: '✋ Libre: ubicar cada control', sub: cp.mode === 'libre' ? 'activo ✓' : 'arrastrar' }, { label: `🔍 Tamaño: ${sz[1]}` }, { label: 'Volver' }];
+    const i = await choose(opts, { cancel: 4, pos: 'menu', title: '🎮 Controles táctiles' });
+    if (i === 0) saveCtl({ ...cp, mode: 'der' }); else if (i === 1) saveCtl({ ...cp, mode: 'izq' });
+    else if (i === 2) { await editCtl(); toast('🎮 Controles guardados en este teléfono'); return; }
+    else if (i === 3) saveCtl({ ...cp, size: SZ[(SZ.indexOf(sz) + 1) % 3][0] }); else return;
+  }
 }
 export function applyQuality() { const q = S.quality ?? 2; E.forceNoFx = q === 0; E.maxScaleQ = [1.25, 1.75, 2.5][q]; E.tiltOn = q === 2; if (E.bloom) E.bloom.enabled = q > 0; if (E.r) { E.r.shadowMap.enabled = q > 0; E.scale = Math.min(E.scale, Math.max(E.minScale || 1, E.maxScaleQ)); } }
 async function quitMenu() { const i = await ask(null, '¿Guardar y volver a la pantalla de inicio?', ['Sí', 'No']); if (i === 0) { writeSave(); G.onQuit && G.onQuit(); } }

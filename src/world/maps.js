@@ -161,7 +161,10 @@ function buildCDS() {
 function room(id, name, w, h, o) {
   const m = newMap(id, name, w, h, 'floor', { indoor: 1, music: o.music || 'home', floor: o.floor, wall: o.wall, ex: o.ex, deco: o.deco || '', neon: o.neon, light: o.light || 'warm' });
   m.g[gi(m, o.ex, h - 1)] = 'mat'; m.warps[o.ex + ',' + (h - 1)] = { exit: 1 };
-  for (const it of o.items) { const [k, x, y, ww = 1, hh = 1, e] = it; m.furn.push({ k, x, y, w: ww, h: hh, e }); if (!PASS.has(k)) for (let j = y; j < y + hh; j++)for (let i = x; i < x + ww; i++)if (j >= 1 && inB(m, i, j)) m.o[gi(m, i, j)] = 'F'; m.objs.push({ x, y, w: ww, h: hh, k, e, pass: COUNTER.has(k) }); }
+  // pasillo de entrada (3 casillas de ancho, 3 de alto sobre el felpudo): ningún mueble sólido puede bloquearlo
+  const hitsHall = (x, y, ww, hh) => x <= o.ex + 1 && x + ww - 1 >= o.ex - 1 && y + hh - 1 >= h - 3;
+  for (const it of o.items) { let [k, x, y, ww = 1, hh = 1, e] = it;
+    if (!PASS.has(k) && hitsHall(x, y, ww, hh)) { const L = o.ex - 2 - (x + ww - 1), Rr = o.ex + 2 - x; const nx = x + (Math.abs(L) <= Math.abs(Rr) && o.ex - 2 - ww + 1 >= 0 ? L : Rr); x = Math.max(0, Math.min(w - ww, nx)); if (hitsHall(x, y, ww, hh)) continue; } m.furn.push({ k, x, y, w: ww, h: hh, e }); if (!PASS.has(k)) for (let j = y; j < y + hh; j++)for (let i = x; i < x + ww; i++)if (j >= 1 && inB(m, i, j)) m.o[gi(m, i, j)] = 'F'; m.objs.push({ x, y, w: ww, h: hh, k, e, pass: COUNTER.has(k) }); }
   return m;
 }
 const PASS = new Set(['rug', 'rinkzone', 'window', 'poster', 'banner', 'clock', 'disco', 'mirror', 'blackboard', 'screen', 'foam', 'depboard', 'skatewall', 'neonsign', 'fridgewall', 'menuboard', 'stage', 'track']);
@@ -196,7 +199,7 @@ function buildRooms() {
 }
 function linkDoors() { for (const m of Object.values(MAPS)) for (const b of m.bld) { const r = MAPS[b.to]; if (r) r.out = { map: m.id, x: b.x + b.door + .5, y: b.y + b.h + .5, b }; } }
 export const SOLID_OBJ = new Set(['tree', 'palm', 'bush', 'fence', 'lamp', 'bench', 'sign', 'board', 'fbed', 'flowerbed', 'rock', 'umb', 'castle', 'mail', 'hydr', 'stop', 'B', 'X', 'F', 'fountain', 'busv', 'plot', 'pump', 'rental', 'statue', 'ringtoss', 'kiosk', 'tickets', 'tickets2', 'trash', 'ferris', 'coaster', 'carousel']);
-function computeSolid(m) { m.sol = new Uint8Array(m.w * m.h); for (let y = 0; y < m.h; y++)for (let x = 0; x < m.w; x++) { const i = gi(m, x, y); let s = SOLID_OBJ.has(m.o[i]) ? 1 : 0; if (m.g[i] === 'water') s = 1; if (m.indoor && y < 1) s = 1; m.sol[i] = s; } }
+function computeSolid(m) { m.sol = new Uint8Array(m.w * m.h); for (let y = 0; y < m.h; y++)for (let x = 0; x < m.w; x++) { const i = gi(m, x, y); let s = SOLID_OBJ.has(m.o[i]) ? 1 : 0; if (m.g[i] === 'water') s = 1; if (m.indoor && y < 1) s = 1; m.sol[i] = s; } for (const k in m.warps) if (m.warps[k].door) { const [x, y] = k.split(',').map(Number); m.sol[gi(m, x, y)] = 1; } }
 export function buildAll() { buildBA(); buildCDS(); buildRooms(); linkDoors(); for (const m of Object.values(MAPS)) computeSolid(m); }
 // Casillas por las que puede andar un auto
 export const CAR_OK = new Set(['road', 'cross', 'bikex', 'parking', 'gas']);

@@ -1,5 +1,6 @@
 // Personajes cartoon de bordes suaves con esqueleto (huesos jerárquicos) y vehículos.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { shade } from '../core/util.js';
 
 const MATS = new Map();
@@ -151,15 +152,75 @@ export function animate(o, t, st) {
 }
 
 /* ---------- Vehículos ---------- */
+// caja redondeada centrada en su altura y con el ancho real (rbox apoya la base en y=0 y el bisel la ensancha)
+const RBC = new Map(); const rboxC = (w, h, d, r) => { const k = [w, h, d, r].map(v => v.toFixed(3)).join(); if (!RBC.has(k)) { const g = rbox(Math.max(.02, w - 1.8 * r), h, Math.max(.02, d - 1.8 * r), r).clone(); g.translate(0, -h / 2, 0); g.userData.keep = true; RBC.set(k, g); } return RBC.get(k); };
+// une las mallas hijas directas que comparten material (un vehículo pasa de ~40 a ~10 llamadas de dibujo)
+function mergeChildren(g) {
+  const by = new Map();
+  for (const o of g.children) if (o.isMesh && !Array.isArray(o.material)) (by.get(o.material) || by.set(o.material, []).get(o.material)).push(o);
+  for (const [m, list] of by) {
+    if (list.length < 2) continue;
+    const geos = list.map(o => { o.updateMatrix(); const q = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); q.applyMatrix4(o.matrix); for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(k)) q.deleteAttribute(k); return q; });
+    if (!geos.every(q => q.attributes.uv && q.attributes.normal)) { geos.forEach(q => q.dispose()); continue; }
+    const mg = mergeGeometries(geos, false); geos.forEach(q => q.dispose()); if (!mg) continue;
+    const mm = new THREE.Mesh(mg, m); mm.castShadow = list.some(o => o.castShadow); mm.receiveShadow = true;
+    for (const o of list) g.remove(o); g.add(mm);
+  }
+}
 export function makeCar(col, kind = 'car') {
-  const g = new THREE.Group(); const body = mat(col, { r: .25, m: .35, env: 1.4 }), glass = mat('#1d2a3a', { r: .05, m: .6, env: 2 }), tire = mat('#1a1a1e', { r: .9 }), rim = mat('#c9ccd2', { r: .3, m: .8 });
-  const L = kind === 'bus' ? 3.4 : kind === 'van' ? 1.8 : 1.55, W = kind === 'bus' ? .95 : .78, H = kind === 'bus' ? .95 : .34;
-  mesh(rbox(W, H, L, .1), body, 1, 1, 1, 0, .14, 0, g);
-  if (kind === 'bus') { mesh(rbox(W * .98, .32, L * .96, .06), glass, 1, 1, 1, 0, .62, 0, g); mesh(G.box, mat('#ffffff'), W * 1.01, .08, L * .9, 0, .5, 0, g); }
-  else { mesh(rbox(W * .86, .3, L * (kind === 'van' ? .7 : .55), .12), body, 1, 1, 1, 0, .44, kind === 'van' ? -.1 : -.05, g); mesh(rbox(W * .88, .22, L * (kind === 'van' ? .66 : .5), .1), glass, 1, 1, 1, 0, .49, kind === 'van' ? -.1 : -.05, g); }
-  for (const s of [-1, 1]) { mesh(G.sph, mat('#fff8d0', { e: '#fff3b0', ei: 0 }), .06, .04, .03, s * W * .32, .3, L / 2, g).name = 'head'; mesh(G.sph, mat('#ff3040', { e: '#ff2030', ei: .3 }), .06, .035, .03, s * W * .34, .32, -L / 2, g); }
+  const g = new THREE.Group();
+  const body = mat(col, { r: .22, m: .35, env: 1.4 }), glass = mat('#16324a', { r: .04, m: .7, env: 2.2 }), tire = mat('#1b1b20', { r: .85 }), rim = mat('#d5d8de', { r: .25, m: .85 });
+  const dark = mat('#2a2c33', { r: .6 }), chrome = mat('#e8eaee', { r: .15, m: .9 }), plate = mat('#f4f4f0'), white = mat('#ffffff', { r: .4 });
+  const head = mat('#fffbe8', { e: '#fff3b0', ei: .25 }), tail = mat('#ff3a48', { e: '#ff2030', ei: .5 }), sig = mat('#ffae3a', { e: '#ff9a20', ei: .3 });
+  const bus = kind === 'bus', van = kind === 'van';
+  const L = bus ? 3.6 : van ? 1.85 : 1.7, W = bus ? 1.0 : van ? .84 : .8, R = bus ? .17 : .15; // largo, ancho, radio de rueda
   const wheels = [];
-  for (const [x, z] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) { const w = bone(g, x * W * .45, .14, z * L * .32); const t = mesh(G.cyl, tire, .14, .08, .14, 0, 0, 0, w); t.rotation.z = Math.PI / 2; const rm = mesh(G.cyl, rim, .07, .085, .07, 0, 0, 0, w); rm.rotation.z = Math.PI / 2; wheels.push(w); }
+  const wheel = (x, z) => { const w = bone(g, x, R, z); const t = mesh(G.cyl, tire, R, .11, R, 0, 0, 0, w); t.rotation.z = Math.PI / 2; const rm = mesh(G.cyl, rim, R * .6, .115, R * .6, 0, 0, 0, w); rm.rotation.z = Math.PI / 2; const hb = mesh(G.cyl, dark, R * .22, .12, R * .22, 0, 0, 0, w); hb.rotation.z = Math.PI / 2; wheels.push(w); };
+  if (bus) {
+    mesh(rboxC(W, .95, L, .1), body, 1, 1, 1, 0, .66, 0, g);                        // carrocería
+    mesh(G.box, white, W + .012, .12, L * .98, 0, .36, 0, g);                        // franja inferior
+    mesh(rboxC(W + .02, .36, L * .9, .05), glass, 1, 1, 1, 0, .86, -.04, g);         // banda de ventanas
+    for (let k = -3; k <= 3; k++) mesh(G.box, body, W + .03, .36, .05, 0, .86, k * L * .125, g); // parantes entre ventanas
+    mesh(G.box, glass, W * .9, .55, .03, 0, .82, L / 2 + .005, g);                   // parabrisas
+    mesh(G.box, mat('#1a1a2a', { e: '#ffd34d', ei: .8 }), W * .7, .12, .03, 0, 1.06, L / 2 + .01, g); // letrero de destino
+    for (const z of [L * .3, -L * .08]) mesh(G.box, mat('#2a4a66', { r: .1, m: .5 }), .03, .7, .38, W / 2 + .01, .55, z, g); // puertas
+    mesh(rboxC(W * .6, .14, L * .3, .05), mat('#d8dbe0', { r: .5, m: .3 }), 1, 1, 1, 0, 1.2, -.3, g); // aire acondicionado
+    for (const s of [-1, 1]) { mesh(G.box, head, .16, .08, .03, s * W * .33, .4, L / 2 + .01, g).name = 'head'; mesh(G.box, tail, .1, .18, .03, s * W * .4, .5, -L / 2 - .01, g); }
+    mesh(G.box, dark, W * 1.02, .12, .08, 0, .22, L / 2, g); mesh(G.box, dark, W * 1.02, .12, .08, 0, .22, -L / 2, g);
+    for (const z of [L * .33, -L * .3]) for (const x of [-1, 1]) wheel(x * (W / 2 - .03), z);
+  } else {
+    const bodyH = van ? .5 : .3, bodyY = R + .02 + bodyH / 2;
+    mesh(rboxC(W, bodyH, L, .09), body, 1, 1, 1, 0, bodyY, 0, g);                     // carrocería baja
+    const top = bodyY + bodyH / 2;
+    if (van) {
+      mesh(rboxC(W * .96, .3, L * .7, .1), body, 1, 1, 1, 0, top + .14, -.2, g);
+      mesh(rboxC(W * .98, .2, L * .55, .05), glass, 1, 1, 1, 0, top + .14, -.12, g);   // ventanas laterales
+      const ws = mesh(G.box, glass, W * .86, .3, .03, 0, top + .1, L * .16, g); ws.rotation.x = -.5; // parabrisas
+    } else {
+      const cz = -.08, cl = L * .5;
+      mesh(rboxC(W * .88, .24, cl * .96, .06), glass, 1, 1, 1, 0, top + .12, cz, g);     // vidrios (asoman por los lados)
+      mesh(rboxC(W * .84, .06, cl * .78, .03), body, 1, 1, 1, 0, top + .255, cz - .02, g); // techo
+      mesh(G.box, body, W * .89, .22, .05, 0, top + .12, cz, g);                         // pilar central
+      for (const s of [-1, 1]) mesh(G.box, body, W * .89, .22, .04, 0, top + .12, cz + s * cl * .46, g); // pilares A y C
+      const ws = mesh(G.box, glass, W * .8, .26, .02, 0, top + .1, cz + cl * .52, g); ws.rotation.x = -.85; // parabrisas inclinado
+      const rw = mesh(G.box, glass, W * .8, .24, .02, 0, top + .1, cz - cl * .52, g); rw.rotation.x = .75;
+    }
+    // detalles: parachoques, parrilla, focos, patente, espejos, manillas y línea de puertas
+    mesh(G.box, dark, W * 1.01, .09, .08, 0, R + .05, L / 2 - .01, g); mesh(G.box, dark, W * 1.01, .09, .08, 0, R + .05, -L / 2 + .01, g);
+    mesh(G.box, dark, W * .42, .07, .02, 0, bodyY + .02, L / 2 + .005, g);
+    mesh(G.box, plate, .2, .06, .02, 0, R + .06, L / 2 + .035, g); mesh(G.box, plate, .2, .06, .02, 0, R + .06, -L / 2 - .035, g);
+    for (const s of [-1, 1]) {
+      mesh(G.box, head, .16, .06, .02, s * W * .32, bodyY + .04, L / 2 + .005, g).name = 'head';
+      mesh(G.box, tail, .16, .06, .02, s * W * .32, bodyY + .04, -L / 2 - .005, g);
+      mesh(G.box, sig, .05, .04, .02, s * W * .45, bodyY + .04, L / 2 + .006, g);
+      mesh(G.box, body, .1, .05, .06, s * (W / 2 + .04), top + .06, (van ? L * .12 : L * .14), g);    // espejo
+      mesh(G.box, chrome, .015, .02, .08, s * (W / 2 + .003), bodyY + .06, L * .02, g);              // manilla
+      mesh(G.box, dark, .01, bodyH * .7, .012, s * (W / 2 + .002), bodyY, -L * .08, g);               // línea de puerta
+    }
+    for (const [x, z] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) wheel(x * (W / 2 - .02), z * L * .31);
+  }
+  g.traverse(o => { if (o.isMesh && o.scale.x < .05 && o.scale.z < .05) o.castShadow = false; });
+  mergeChildren(g); for (const w of wheels) mergeChildren(w);
   g.userData.wheels = wheels; g.userData.len = L; return g;
 }
 export function makeBike(col = '#ff5fa8', kind = 'bike') {

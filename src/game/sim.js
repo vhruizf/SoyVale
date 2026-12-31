@@ -17,7 +17,7 @@ export const FUEL = { tank: 30, perTile: .06, price: .9 };
 
 /* ---------- colisiones ---------- */
 export function solid(m, x, y, mode) {
-  const i = Math.floor(x), j = Math.floor(y); if (i < 0 || j < 0 || i >= m.w || j >= m.h) return !m.outdoor || mode === 'car' ? true : false;
+  const i = Math.floor(x), j = Math.floor(y); if (i < 0 || j < 0 || i >= m.w || j >= m.h) return true; // el borde del mapa es el límite de la zona jugable
   const k = gi(m, i, j); if (m.sol[k]) return true;
   if (mode === 'car') return !CAR_OK.has(m.g[k]);
   return false;
@@ -139,6 +139,7 @@ export function updateNPCs(dt) {
     n.o.position.set(n.x, 0, n.y); n.o.rotation.y = n.dir;
   }
 }
+export function pedNear(x, y, r = 1.1) { let best = null, bd = r; for (const a of W.traffic) { if (a.kind !== 'ped') continue; const q = lanePos(a), d = dist(x, y, q.x, q.y); if (d < bd) { bd = d; best = a; } } return best; }
 export function npcNear(x, y, r = 1.3) { let best = null, bd = r; for (const n of W.npcs) { const d = dist(x, y, n.x, n.y); if (d < bd) { bd = d; best = n; } } return best; }
 
 /* ---------- Tráfico ---------- */
@@ -153,7 +154,7 @@ export function spawnTraffic() {
   const len = l => l.axis === 'x' ? m.w : m.h;
   for (let i = 0; i < nCar; i++) { const l = cars[i % cars.length]; const kind = i % 7 === 3 ? 'van' : i === 5 ? 'bus' : 'car'; const o = makeCar(CAR_COLS[i % CAR_COLS.length], kind); addActor(o); W.traffic.push({ id: id++, kind: 'car', o, lane: l, s: hash(i, 3) * len(l), v: 0, max: kind === 'bus' ? 3.6 : 4.2 + hash(i, 5) * 1.6, len: o.userData.len, wait: 0 }); }
   for (let i = 0; i < nBike; i++) { const l = bikes[i % bikes.length]; const t = ['bike', 'scooter', 'skate', 'bike', 'delivery'][i % 5]; const look = LOOK[PEOPLE[i * 3 % PEOPLE.length]]; const rider = makeHuman(look, { skates: t === 'skate' }); addActor(rider); let o = rider; if (t !== 'skate') { o = makeBike(CAR_COLS[(i + 2) % CAR_COLS.length], t === 'scooter' ? 'scooter' : t === 'delivery' ? 'delivery' : 'bike'); addActor(o); } W.traffic.push({ id: id++, kind: t, o, rider, lane: l, s: hash(i, 7) * len(l), v: 0, max: t === 'skate' ? 2.6 : 3.2 + hash(i, 9), len: .8, wait: 0, ph: i }); }
-  for (let i = 0; i < nPed; i++) { const l = sidewalk(m, i); if (!l) break; const o = makeHuman(LOOK[PEOPLE[(i * 5 + 2) % PEOPLE.length]]); addActor(o); W.traffic.push({ id: id++, kind: 'ped', o, lane: l, s: hash(i, 11) * len(l), v: 0, max: 1 + hash(i, 13) * .5, len: .5, wait: 0, ph: i * 1.3 }); }
+  for (let i = 0; i < nPed; i++) { const l = sidewalk(m, i); if (!l) break; const lk = PEOPLE[(i * 5 + 2) % PEOPLE.length]; const o = makeHuman(LOOK[lk]); addActor(o); W.traffic.push({ id: id++, kind: 'ped', look: lk, o, lane: l, s: hash(i, 11) * len(l), v: 0, max: 1 + hash(i, 13) * .5, len: .5, wait: 0, ph: i * 1.3 }); }
 }
 function sidewalk(m, i) { const cars = m.lanes.filter(l => l.type === 'car' && l.dir === 1); if (!cars.length) return null; const l = cars[i % cars.length]; const side = (i >> 1) % 2 ? 3 : -3; return { axis: l.axis, c: l.c + (l.axis === 'x' ? (side > 0 ? 2 : -3) : (side > 0 ? -3 : 2)), dir: i % 3 ? 1 : -1, type: 'ped' }; }
 function lanePos(a) { const l = a.lane; return l.axis === 'x' ? { x: a.s, y: l.c } : { x: l.c, y: a.s }; }
@@ -174,6 +175,7 @@ export function updateTraffic(dt) {
       for (const b of W.traffic) { if (b === a || b.kind !== 'car' || b.lane.axis === l.axis) continue; const bp = lanePos(b); const d = dist(ahead.x, ahead.y, bp.x, bp.y); if (d < 1.1 && b.id < a.id) { block = true; break; } }
       if (block) { a.wait += dt; if (a.wait < 2.5) gap = Math.min(gap, 0); } else a.wait = 0;
     }
+    if (a.hold) gap = 0;
     const target = gap < .4 ? 0 : gap < 2 ? a.max * (gap - .4) / 1.6 : a.max;
     a.v += (target - a.v) * (1 - Math.exp(-(target < a.v ? 8 : 2) * dt));
     const prevS = a.s; a.s += a.v * dir * dt;
@@ -190,7 +192,7 @@ export function updateTraffic(dt) {
     // reaparecer por el otro extremo
     if (a.s > L + 6) a.s = -6; if (a.s < -6) a.s = L + 6;
     const q = lanePos(a), ang = a.lane.axis === 'x' ? (a.lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (a.lane.dir > 0 ? 0 : Math.PI);
-    a.o.position.set(q.x, 0, q.y); let dr = ang - a.o.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); a.o.rotation.y += dr * Math.min(1, dt * 8);
+    a.o.position.set(q.x, 0, q.y); let dr = (a.hold ? Math.atan2(p.x - q.x, p.y - q.y) : ang) - a.o.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); a.o.rotation.y += dr * Math.min(1, dt * 8);
     // animación escalonada por distancia
     const cd = Math.abs(q.x - camx) + Math.abs(q.y - camz); const vis = cd < 42; a.o.visible = vis; if (a.rider) a.rider.visible = vis;
     const every = cd < 14 ? 1 : cd < 26 ? 2 : 4;

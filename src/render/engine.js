@@ -82,17 +82,20 @@ function applyScale(w = innerWidth, h = innerHeight) {
 // ante caídas sostenidas, con un piso nítido (nunca por debajo de la resolución nativa en CSS).
 let ft = 16.7, lastAdj = 0, slow = 0;
 function dynRes(dt, now) {
-  ft = lerp(ft, dt * 1000, .06); if (now - lastAdj < 1.5) return;
+  ft = lerp(ft, dt * 1000, .04); if (now - lastAdj < 3) return;
   const top = Math.min(E.maxScale, E.maxScaleQ || 2.5);
   if (ft > 24) { slow++; lastAdj = now; if (E.scale > E.minScale + .01) { E.scale = Math.max(E.minScale, E.scale - .15); applyScale(); } else if (slow > 4 && E.bloom.enabled) { E.bloom.enabled = false; } }
   else if (ft < 18.5 && E.scale < top - .01) { slow = Math.max(0, slow - 1); E.scale = Math.min(top, E.scale + .1); lastAdj = now; applyScale(); }
 }
 
+// Los mapas exteriores se construyen una sola vez y quedan en memoria: salir de una casa ya no reconstruye la ciudad.
+const WORLDS = {};
 export function setWorld(m) {
-  if (E.world) { E.scene.remove(E.world.group); disposeTree(E.world.group); }
+  if (E.world) { E.scene.remove(E.world.group); if (!E.world.cached) disposeTree(E.world.group); else unfadeAll(E.world); }
   for (const a of E.actors) E.scene.remove(a);
   E.actors.clear();
-  E.world = buildWorld(m, { r: E.r }); E.scene.add(E.world.group); E.map = m; E.indoor = !!m.indoor;
+  E.world = WORLDS[m.id] || buildWorld(m, { r: E.r }); if (m.outdoor) { WORLDS[m.id] = E.world; E.world.cached = true; }
+  E.scene.add(E.world.group); E.litT = 0; E.map = m; E.indoor = !!m.indoor;
   E.sky.visible = !m.indoor;
   E.scene.fog.near = m.indoor ? 60 : 34; E.scene.fog.far = m.indoor ? 200 : 110;
   E.zoom = m.indoor ? clamp(Math.max(m.w / 17, m.h / 11.5), .62, 1.3) : .82;
@@ -116,6 +119,27 @@ const KEYS = [ // hora: sol, intensidad, cielo arriba, horizonte, hemi cielo, he
 function sample(h) { let i = 0; while (i < KEYS.length - 2 && h >= KEYS[i + 1][0]) i++; const a = KEYS[i], b = KEYS[i + 1], k = clamp((h - a[0]) / (b[0] - a[0]), 0, 1); const mix = j => C(a[j]).lerp(C(b[j]), k); return { sun: mix(1), si: lerp(a[2], b[2], k), top: mix(3), hor: mix(4), hs: mix(5), hg: mix(6), tint: mix(7), exp: lerp(a[8], b[8], k) }; }
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
+function nearest(list, x, z, n) { const best = []; for (const l of list) { const d = (l.x - x) ** 2 + (l.z - z) ** 2; if (best.length < n || d < best[best.length - 1][1]) { best.push([l, d]); best.sort((a, b) => a[1] - b[1]); if (best.length > n) best.pop(); } } return best; }
+// Edificios que tapan al jugador se vuelven transparentes (se clonan sus materiales solo mientras están atenuados)
+const _ray = new THREE.Ray(), _hit = new THREE.Vector3(), _pt = new THREE.Vector3();
+function fadeTick(dt, fx, fz) {
+  const W = E.world; if (!W.blds || !W.blds.length) return;
+  _pt.set(fx, .9, fz); _ray.origin.copy(E.camera.position); _ray.direction.copy(_pt).sub(E.camera.position); const len = _ray.direction.length(); _ray.direction.normalize();
+  for (const g of W.blds) {
+    const b = g.userData.box; let want = 1;
+    if (Math.abs(b.min.x - fx) < 14 || Math.abs(b.max.x - fx) < 14) { const h = _ray.intersectBox(b, _hit); if (h && h.distanceTo(_ray.origin) < len - .3 && !(fx > b.min.x && fx < b.max.x && fz > b.min.z && fz < b.max.z)) want = .22; }
+    const cur = g.userData.op ?? 1; if (Math.abs(cur - want) < .01) continue;
+    const op = cur + (want - cur) * Math.min(1, dt * 8); setOpacity(g, Math.abs(op - want) < .02 ? want : op);
+  }
+}
+function setOpacity(g, op) {
+  g.userData.op = op;
+  g.traverse(o => { if (!o.isMesh) return; const ms = Array.isArray(o.material) ? 'arr' : 'one';
+    if (op < 1 && !o.userData.orig) { o.userData.orig = o.material; o.material = ms === 'arr' ? o.material.map(m => { const c = m.clone(); c.transparent = true; c.depthWrite = false; return c; }) : Object.assign(o.material.clone(), { transparent: true, depthWrite: false }); o.castShadow0 = o.castShadow; }
+    if (o.userData.orig) { if (op >= 1) { const cl = o.material; o.material = o.userData.orig; o.userData.orig = null; (Array.isArray(cl) ? cl : [cl]).forEach(m => m.dispose()); } else (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.opacity = op; }); }
+  });
+}
+function unfadeAll(W) { for (const g of W.blds || []) if ((g.userData.op ?? 1) < 1) setOpacity(g, 1); }
 export function frame(dt, t, focus, hourF, night, opt = {}) {
   if (!E.ready || !E.world) return;
   dynRes(dt, t);
@@ -133,23 +157,24 @@ export function frame(dt, t, focus, hourF, night, opt = {}) {
   const texel = 52 / E.sun.shadow.mapSize.x; const cx = Math.round(E.camLook.x / texel) * texel, cz = Math.round(E.camLook.z / texel) * texel;
   E.sun.target.position.set(cx, 0, cz); E.sun.position.set(cx + dir.x * 50, dir.y * 50, cz + dir.z * 50);
   E.sun.color.copy(L.sun); E.sun.intensity = E.indoor ? 1.3 : L.si * (night > .9 ? .5 : 1);
-  E.hemi.color.copy(E.indoor ? C('#fff4e8') : L.hs); E.hemi.groundColor.copy(E.indoor ? C('#a08070') : L.hg); E.hemi.intensity = E.indoor ? 1.1 : .55 + (1 - night) * .2;
+  E.hemi.color.copy(E.indoor ? C('#fff4e8') : L.hs); E.hemi.groundColor.copy(E.indoor ? C('#a08070') : L.hg); E.hemi.intensity = E.indoor ? (E.map.id === 'mall' ? .75 : 1) : .55 + (1 - night) * .2;
   E.skyU.top.value.copy(L.top); E.skyU.bot.value.copy(L.hor); E.scene.fog.color.copy(L.hor);
-  E.r.toneMappingExposure = E.indoor ? 1.05 : L.exp; E.scene.environmentIntensity = E.indoor ? .4 : .35 * (1 - night * .75);
+  E.r.toneMappingExposure = E.indoor ? (E.map.id === 'mall' ? .9 : 1) : L.exp; E.scene.environmentIntensity = E.indoor ? (E.map.id === 'mall' ? .25 : .38) : .35 * (1 - night * .75);
   // luces nocturnas: las 6 más cercanas al jugador
   const lamps = E.world.lamps, nl = E.indoor ? 1 : night;
-  const cand = lamps.length ? lamps.map(l => [l, (l.x - fx) ** 2 + (l.z - fz) ** 2]).sort((a, b) => a[1] - b[1]) : [];
-  const neon = E.world.neon.map(n => [n, (n.x - fx) ** 2 + (n.z - fz) ** 2]).sort((a, b) => a[1] - b[1]);
+  // ordenar luces cercanas solo cada medio segundo (antes se hacía en cada cuadro y generaba tirones)
+  if (!E.litT || t - E.litT > .5 || t < E.litT) { E.litT = t; E.cand = lamps.length ? nearest(lamps, fx, fz, 8) : []; E.neonC = nearest(E.world.neon, fx, fz, 2); }
+  const cand = E.cand, neon = E.neonC;
   for (let i = 0; i < lightPool.length; i++) {
     const p = lightPool[i]; let src = null, col = '#ffd890', I = 0, dist = 8;
     if (i < 2 && neon[i] && nl > .2) { src = neon[i][0]; col = src.c; I = 3 * nl; dist = 6; }
     else { const c = cand[i - Math.min(2, neon.length)] || cand[i]; if (c) { src = c[0]; col = src.c || (E.indoor ? '#fff0d8' : '#ffd890'); I = (src.indoor ? 5 : src.big ? 5 : 3.2) * nl; dist = src.indoor ? 11 : src.big ? 12 : 8; } }
     if (src) { p.position.set(src.x, src.y, src.z); p.color.set(col); p.intensity = I; p.distance = dist; } else p.intensity = 0;
   }
-  E.world.update(t, nl, dt);
+  E.world.update(t, nl, dt); if (!E.indoor && !opt.snap) fadeTick(dt, fx, fz);
   for (const a of E.actors) if (a.userData.tick) a.userData.tick(t, dt);
   // posproceso
-  E.bloom.strength = E.indoor ? (E.map.neon ? .7 : .3) : .32 + night * .6; E.bloom.threshold = E.indoor ? 1.1 : 1.5 - night * .75;
+  E.bloom.strength = E.indoor ? (E.map.neon ? .7 : .3) : .32 + night * .6; E.bloom.threshold = E.indoor ? (E.map.neon ? 1.1 : 1.35) : 1.5 - night * .75;
   const g = E.grade.uniforms; g.tint.value.copy(L.tint).lerp(C('#ffffff'), .55); g.lift.value.set(0, 0, .012 + night * .02); g.sat.value = 1.34 + (opt.sat || 0); g.con.value = 1.12; g.t.value = t % 10;
   const golden = Math.max(0, 1 - Math.abs(hourF - 18.3) / 1.6) + Math.max(0, 1 - Math.abs(hourF - 6.8) / 1.2);
   g.flare.value = E.indoor ? 0 : (1 - night) * (.12 + golden * .55); g.flareCol.value.copy(L.sun);

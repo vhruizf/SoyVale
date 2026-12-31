@@ -12,12 +12,19 @@ import { G, enterMap, interact, pressB, phoneMenu, gameTick, hud, chapterCard, a
 import { PCS, pc, NPCS, LOOK, COLORS, playerLook } from './game/people.js';
 import { CHAPTERS } from './game/story.js';
 
+// La pantalla de carga se pinta primero; el trabajo pesado empieza en el cuadro siguiente.
+const ltx = t => { const e = $('ltx'); if (e) e.textContent = t; };
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+async function init() {
+await nextFrame(); ltx('Construyendo las calles…');
 buildAll();
+await nextFrame(); ltx('Encendiendo las luces…');
 initEngine($('gl'));
 setupTouch(); applyCtl(); addEventListener('resize', () => applyCtl());
 setPortraitResolver(name => {
   if (name === pc().name || name === pc().short) return { look: playerLook(), right: 1 };
   const n = NPCS.find(q => q.name === name); if (n) return n.animal ? { animal: n.animal, col: n.col } : { look: LOOK[n.look] };
+  if (G.pedLooks[name]) return { look: LOOK[G.pedLooks[name]] };
   if (name === 'Merlina') return { animal: 'cat', col: 'tux' }; if (name === 'Mishi') return { animal: 'cat', col: '#f0a050' };
   return null;
 });
@@ -39,14 +46,16 @@ function loop(now) {
     title.x = 44 + Math.sin(t * .05) * 22; title.z = 32 + Math.cos(t * .04) * 14; updateTraffic(dt); W.t += dt; W.frame++;
     frame(dt, t, title, 17.6, 0, { snap: 1 });
   }
+  const uo = H.length > 0; if (uo !== document.body.classList.contains('ui-open')) document.body.classList.toggle('ui-open', uo);
   renderPortrait(now);
   requestAnimationFrame(loop);
 }
 
 /* ---------- Flujo de inicio ---------- */
-async function boot() {
-  inGame = false; hideHUD(); W.map = MAPS.ba; setWorld(MAPS.ba); W.player = { x: 44, y: 32, mode: 'walk' };
-  const { spawnTraffic } = await import('./game/sim.js'); spawnTraffic();
+async function boot0() { await bootWorld(); await nextFrame(); await nextFrame(); hideLoader(); await boot(true); }
+async function bootWorld() { W.map = MAPS.ba; setWorld(MAPS.ba); W.player = { x: 44, y: 32, mode: 'walk' }; const { spawnTraffic } = await import('./game/sim.js'); spawnTraffic(); }
+async function boot(already) {
+  inGame = false; hideHUD(); if (!already) await bootWorld();
   for (; ;) {
     if (!currentProfile()) await loginScreen();
     const r = await slotScreen(); if (r.logout) continue;
@@ -62,7 +71,11 @@ async function start(isNew) {
   G.onQuit = () => { inGame = false; boot(); };
   if (isNew) { await chapterCard(CHAPTERS[0]); toast('Muévete con el joystick o las flechas. A: hablar/usar · B: patines/vehículo · MENÚ: teléfono'); }
 }
+ltx('Levantando los edificios…'); await nextFrame();
 requestAnimationFrame(loop);
-boot();
+await boot0();
+}
+function hideLoader() { const l = $('loader'); if (!l || l.classList.contains('out')) return; l.classList.add('out'); setTimeout(() => l.remove(), 700); }
+init();
 window.__game = { S: () => S, W, G, MAPS, enterMap, interact, pressB, phoneMenu, talkTo, E };
 void clamp; void playMusic;

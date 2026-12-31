@@ -56,8 +56,8 @@ export let musicDim = () => 1;
 export const setMusicDim = f => { musicDim = f; };
 setInterval(() => {
   if (!AC || !mus.tr || AC.state !== 'running') return; const tr = mus.tr, sd = 60 / tr.bpm / 2;
-  if (mus.next < AC.currentTime - .25) mus.next = AC.currentTime + .05;
-  while (mus.next < AC.currentTime + .2) {
+  if (mus.next < AC.currentTime - .05) mus.next = AC.currentTime + .05;
+  while (mus.next < AC.currentTime + 1.5) { // 1,5 s de anticipación: la música no se corta aunque un cuadro tarde
     const i = mus.step % tr.len, L = tr.lead[i], B = tr.bass[i]; const nv = musicDim();
     if (L) { if (tr.lw === 'bell') bell(L.f, L.d * sd * 1.4, tr.lv * nv, mus.next); else tone(L.f, L.d * sd * .92, tr.lw, tr.lv * nv, mus.next); }
     if (B) tone(B.f, B.d * sd * .9, 'triangle', tr.bv * nv, mus.next);

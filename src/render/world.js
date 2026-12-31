@@ -1,5 +1,6 @@
 // Construye la escena 3D de un mapa: suelo, edificios de proporciones reales, vegetación instanciada, mobiliario e interiores.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hash, shade } from '../core/util.js';
 import { gi } from '../world/maps.js';
 import { groundTexture, floorTexture, facadeTexture, labelTexture, stripeTexture, rustTexture, fabricTexture } from './tex.js';
@@ -27,12 +28,32 @@ export function buildWorld(m, env) {
   glow.push({ m: lampMat, day: 0, night: 2.2 });
   if (m.indoor) buildRoom(m, group, lamps, anim, neon, glow, env);
   else buildOutdoor(m, group, lamps, anim, neon, glow, lampMat, env);
+  // optimización: dentro de cada edificio se fusionan las mallas que comparten material (menos llamadas de dibujo)
+  // y se guarda su caja para poder volverlo transparente cuando tapa al jugador
+  const blds = [];
+  group.updateMatrixWorld(true);
+  group.traverse(o => { if (o.userData.bld) blds.push(o); });
+  for (const g of blds) { mergeStatic(g); g.userData.box = new THREE.Box3().setFromObject(g); }
   return {
-    group, lamps, anim, neon, glow, update(t, night, dt) {
+    group, lamps, anim, neon, glow, blds, update(t, night, dt) {
       for (const a of anim) a(t, dt, night);
       for (const g of glow) g.m.emissiveIntensity = g.day + (g.night - g.day) * night;
     },
   };
+}
+
+function mergeStatic(G) {
+  const buckets = new Map(), inv = new THREE.Matrix4().copy(G.matrixWorld).invert();
+  G.traverse(o => { if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || o.userData.dyn) return; const k = o.material.uuid + (o.castShadow ? 'c' : '') + (o.receiveShadow ? 'r' : ''); (buckets.get(k) || buckets.set(k, []).get(k)).push(o); });
+  for (const list of buckets.values()) {
+    if (list.length < 2) continue;
+    const geos = list.map(o => { let g = o.geometry.clone(); if (!g.index) { } g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); return g; });
+    const allIdx = geos.every(g => g.index), noIdx = geos.every(g => !g.index); if (!allIdx && !noIdx) { geos.forEach(g => g.dispose()); continue; }
+    if (!geos.every(g => g.attributes.uv && g.attributes.normal)) { geos.forEach(g => g.dispose()); continue; }
+    const mg = mergeGeometries(geos, false); geos.forEach(g => g.dispose()); if (!mg) continue;
+    const mesh = new THREE.Mesh(mg, list[0].material); mesh.castShadow = list[0].castShadow; mesh.receiveShadow = list[0].receiveShadow;
+    for (const o of list) o.parent.remove(o); G.add(mesh);
+  }
 }
 
 /* ======================= EXTERIOR ======================= */
@@ -44,6 +65,11 @@ function buildOutdoor(m, group, lamps, anim, neon, glow, lampMat, env) {
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(m.w + 160, m.h + 160), new THREE.MeshStandardMaterial({ color: m.beach ? '#f0d494' : '#6cc24e', roughness: 1 }));
   outer.rotation.x = -Math.PI / 2; outer.position.set(m.w / 2, -.04, m.h / 2); outer.receiveShadow = true; group.add(outer);
   buildSurroundings(m, group, lamps, anim, neon, glow, lampMat, env);
+  // límite de la zona jugable: vallas rojiblancas en veredas y ciclovías donde las calles salen del mapa
+  const bar = [], barM = new THREE.MeshStandardMaterial({ map: stripeTexture('#ff5f5f', '#ffffff'), roughness: .6 });
+  const edge = (i, j, ax) => { const t = m.g[gi(m, i, j)]; if (t === 'side' || t === 'bike' || t === 'bikex' || t === 'cross') bar.push([i + .5, j + .5, ax]); };
+  for (let i = 0; i < m.w; i++) { edge(i, 0, 'x'); edge(i, m.h - 1, 'x'); } for (let j = 1; j < m.h - 1; j++) { edge(0, j, 'z'); edge(m.w - 1, j, 'z'); }
+  for (const [x, z, ax] of bar) { const zz = ax === 'x' ? (z < 1 ? .15 : m.h - .15) : z, xx = ax === 'z' ? (x < 1 ? .15 : m.w - .15) : x; const b1 = new THREE.Mesh(new THREE.BoxGeometry(ax === 'x' ? .95 : .08, .32, ax === 'x' ? .08 : .95), barM); b1.position.set(xx, .62, zz); b1.castShadow = true; group.add(b1); for (const o of [-.38, .38]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(.06, .6, .06), mat('#e8e8e8')); leg.position.set(xx + (ax === 'x' ? o : 0), .3, zz + (ax === 'z' ? o : 0)); group.add(leg); } }
   // agua brillante (refleja el cielo con el mapa de entorno)
   const water = [];
   for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) if (m.g[gi(m, i, j)] === 'water') water.push(M(i + .5, -.06, j + .5, 1, 1, 1, 0, -Math.PI / 2));
@@ -130,7 +156,7 @@ function buildSurroundings(m, group, lamps, anim, neon, glow, lampMat, env) {
   }
   // dibujar: suelo del anillo (debajo del suelo principal), edificios y props, desplazados -P
   const off = new THREE.Group(); off.position.set(-P, 0, -P); group.add(off);
-  const gt = groundTexture(ext, 12, 1); const Rr = env && env.r; if (Rr) gt.anisotropy = Rr.capabilities.getMaxAnisotropy();
+  const gt = groundTexture(ext, 16, 1); const Rr = env && env.r; if (Rr) gt.anisotropy = Rr.capabilities.getMaxAnisotropy();
   const gm = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map: gt, roughness: .92 }));
   gm.rotation.x = -Math.PI / 2; gm.position.set(W / 2, -.012, H / 2); gm.receiveShadow = true; off.add(gm);
   for (const b of ext.bld) buildBuilding(b, off, neon, glow, anim, env);
@@ -142,7 +168,7 @@ function hashRand(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; 
 
 /* ---------- Edificios ---------- */
 function buildBuilding(b, group, neon, glow, anim, env) {
-  const G = new THREE.Group(); group.add(G);
+  const G = new THREE.Group(); group.add(G); G.userData.bld = 1;
   const floors = b.floors || 2, H = floors * FLOOR_H, x0 = b.x, z0 = b.y, w = b.w, d = b.h - .15;
   const cx = x0 + w / 2, cz = z0 + d / 2;
   const glassy = b.kind === 'mall';

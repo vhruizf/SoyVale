@@ -6,7 +6,7 @@ import { setWorld, addActor, removeActor, E } from '../render/engine.js';
 import { makeCar, makeAnimal } from '../render/chars.js';
 import { say, ask, choose, panel, toast, banner, transition, hideDlg, H, pushH, popH } from '../ui/ui.js';
 import { sfx, playMusic, setVolume } from '../core/audio.js';
-import { W, spawnPlayer, spawnNPCs, spawnTraffic, spawnCans, setMode, front, npcNear, nearObj, nearFurn, setMarker, clearMarker, refreshNPCs, rebuildPlayer, RENT, FUEL } from './sim.js';
+import { W, spawnPlayer, spawnNPCs, spawnTraffic, spawnCans, setMode, front, npcNear, pedNear, nearObj, nearFurn, setMarker, clearMarker, refreshNPCs, rebuildPlayer, RENT, FUEL } from './sim.js';
 import { NPCS, npcById, schedFor, pc, fmt, LINES, INTRO, EVENTS, GIFTS, NAMES, friends, COLORS } from './people.js';
 import { CHAPTERS, SIDE, R, curCh, curStep, objective, sideStep, activeSides, availSide, hintFor } from './story.js';
 import { IT, SHOPS, SELLERS } from './items.js';
@@ -14,8 +14,8 @@ import { ctlPrefs, saveCtl, editCtl } from './input.js';
 import { rhythmGame, orderGame, timingGame, mashGame, changeGame } from './mini.js';
 import { reply, TOPICS, typeText, chatFriends, pushMsg, unreadTotal, spontaneous, chatName } from './chat.js';
 
-export const G = { busy: false, followers: [], parked: null, job: null, course: null, race: null, lastSave: 0, onQuit: null };
-const nameOf = id => id === 'me' ? pc().short : (npcById(id)?.name || NAMES[id] || id);
+export const G = { pedNames: {}, pedLooks: {}, busy: false, followers: [], parked: null, job: null, course: null, race: null, lastSave: 0, onQuit: null };
+const nameOf = id => id === 'me' ? pc().short : (npcById(id)?.name || NAMES[id] || G.pedNames[id] || id);
 const busy = async f => { if (G.busy) return; G.busy = true; try { return await f(); } finally { G.busy = false; W.talkNpc = null; W.talking = null; } };
 
 /* ---------- Dinero, objetos, corazones ---------- */
@@ -168,6 +168,22 @@ async function freeTalk(n) {
     await line(id, reply(id, text));
     if (S.talked['chat_' + id] !== S.day && (n.def.friend || LINES[id])) { S.talked['chat_' + id] = S.day; addHearts(id, 1); }
   }
+}
+/* ---------- Transeúntes: cualquiera en la vereda se detiene a conversar ---------- */
+const PED_F = ['Camila', 'Sofía', 'Martina', 'Josefa', 'Antonia', 'Florencia', 'Isidora', 'Catalina', 'Valeria', 'Renata'], PED_M = ['Benjamín', 'Tomás', 'Joaquín', 'Lucas', 'Agustín', 'Matías', 'Diego', 'Felipe', 'Nicolás', 'Andrés'];
+const PED_LINES = ['¡Qué lindo día para salir a caminar!', 'Voy apurad@ al trabajo, pero dime.', 'Las ciclovías nuevas están geniales, ¿no?', 'Dicen que en Jam & Roller hay un café muy rico.', '¿Has subido a la noria? Desde arriba se ve toda la ciudad.', 'La bencinera Sol nunca cierra, por si acaso.', 'Cuidado al cruzar: usa siempre el paso de cebra.', 'En el mall abrieron una tienda nueva.'];
+async function talkPed(a) {
+  return busy(async () => {
+    const fem = /^(rosa|ana|dani|sofia|mica|flor|marta|lola|pili|ines|paula|rosaura|carla|elena|lucia|tamara|monica|nina|ambar|jim)/.test(a.look || ''), id = 'ped_' + a.id;
+    if (!G.pedNames[id]) { G.pedNames[id] = (fem ? PED_F : PED_M)[(a.id * 7) % 10]; G.pedLooks[G.pedNames[id]] = a.look; }
+    a.hold = true; const n = { id, def: { name: G.pedNames[id], fem } };
+    try {
+      await line(id, pick(PED_LINES).replace(/@/g, fem ? 'a' : 'o'));
+      const h = hintFor(id); if (h && Math.random() < .5) await line(id, 'Oye, escuché algo: ' + h);
+      const i = await choose([{ label: '💬 Conversar' }, { label: 'Adiós' }], { cancel: 1 }); hideDlg();
+      if (i === 0) await freeTalk(n);
+    } finally { a.hold = false; }
+  });
 }
 const LINES_INSP = { marta: ['Cuando yo era joven, bailaba en esta misma plaza hasta que salía la luna.'], elena: ['Los patos me esperan cada mañana. Eso es amistad verdadera.'], nico: ['El mar te enseña que siempre vuelve otra ola.'] };
 const JOBS = { tito: 'ice', coco: 'cafe', raul: 'delivery', chelo: 'fuel', sofia: 'dogs', carmelo: 'tickets', ines: 'clerk', kevin: 'clerk', paula: 'clerk', rosaura: 'clerk', mica: 'music', pepe: 'cans' };
@@ -325,6 +341,7 @@ async function ending() {
 export async function interact() {
   if (G.busy || H.length) return; const p = W.player, f = front(.85);
   const n = npcNear(f.x, f.y, 1.1) || npcNear(p.x, p.y, .9); if (n) { if (p.mode === 'car') { toast('Bájate del auto para conversar (B).'); return; } talkTo(n); return; }
+  const pd = p.mode !== 'car' && (pedNear(f.x, f.y, 1.1) || pedNear(p.x, p.y, .9)); if (pd) { talkPed(pd); return; }
   if (W.map.outdoor) {
     if (p.mode === 'car') { const pu = nearObj(p.x, p.y, ['pump'], 1.8); if (pu) { busy(refuelMenu); return; } }
     const o = nearObj(f.x, f.y, null, 1) || nearObj(p.x, p.y, null, .9);
@@ -447,7 +464,9 @@ function hintTick() {
   const el = $('hint'); if (G.busy || H.length || !W.player) { el.hidden = true; return; }
   const p = W.player, f = front(.85); let t = '';
   const n = npcNear(f.x, f.y, 1.1) || npcNear(p.x, p.y, .9);
+  const pdn = !n && p.mode !== 'car' && (pedNear(f.x, f.y, 1.1) || pedNear(p.x, p.y, .9));
   const db = doorAhead(); if (n && p.mode !== 'car') t = `A · Hablar con ${n.def.name}`;
+  else if (pdn) t = 'A · Hablar con ' + (G.pedNames['ped_' + pdn.id] || 'la persona');
   else if (db && p.mode !== 'car') { const why = closedReason(db); t = why ? '🔒 ' + why : `↑ Entrar a ${db.n}`; }
   else if (W.map.outdoor) { const o = nearObj(f.x, f.y, null, 1) || nearObj(p.x, p.y, null, .9); if (G.parked && S.veh.car && p.mode !== 'car' && dist(p.x, p.y, S.veh.car.pos.x, S.veh.car.pos.y) < 1.8) t = 'A · Subir al auto'; else if (o && o.k === 'rental') t = p.mode === 'scooter' ? 'A · Devolver scooter' : 'A · Arrendar scooter'; else if (o && ['sign', 'board', 'plot', 'rock', 'pump', 'mail', 'tickets', 'ringtoss', 'bench'].includes(o.k)) t = 'A · Mirar'; else { const big = nearFurn(p.x, p.y, 2.2); if (big && ['ferris', 'carousel', 'coaster'].includes(big.k)) t = 'A · Subir al juego'; } if (p.mode === 'car' && nearObj(p.x, p.y, ['pump'], 1.8)) t = 'A · Cargar bencina'; }
   else { const fu = nearFurn(f.x, f.y, .9) || nearFurn(p.x, p.y, .8); if (fu && !['rug', 'window', 'poster', 'plant', 'chair', 'table', 'tableR', 'rack', 'shelf', 'counter', 'kcounter', 'bench', 'sofa', 'banner', 'clock', 'speaker', 'stage', 'neonsign', 'foam', 'skatewall', 'shopfront', 'foodcourt', 'escalator', 'fountainI', 'parcels', 'bikerack', 'toolwall', 'fridgewall', 'icecase', 'popcorn', 'register', 'desk', 'sdesk', 'tdesk', 'mixer', 'amp', 'disco', 'surfboard', 'boards', 'salon', 'sink', 'mannequin', 'racks2', 'fruit', 'foodshelf', 'claw', 'stove', 'coffee'].includes(fu.k)) t = 'A · Usar'; }

@@ -7,12 +7,14 @@ import { makeCar, makeAnimal } from '../render/chars.js';
 import { say, ask, choose, panel, toast, banner, transition, hideDlg, H, pushH, popH } from '../ui/ui.js';
 import { sfx, playMusic, setVolume } from '../core/audio.js';
 import { W, spawnPlayer, spawnNPCs, spawnTraffic, spawnCans, setMode, front, npcNear, pedNear, nearObj, nearFurn, setMarker, clearMarker, refreshNPCs, rebuildPlayer, RENT, FUEL } from './sim.js';
-import { NPCS, npcById, schedFor, pc, fmt, LINES, INTRO, EVENTS, GIFTS, NAMES, friends, COLORS, outfitsFor } from './people.js';
+import { NPCS, npcById, schedFor, pc, fmt, LINES, INTRO, EVENTS, GIFTS, NAMES, friends, COLORS, outfitsFor, playerLook } from './people.js';
 import { CHAPTERS, SIDE, R, curCh, curStep, objective, sideStep, activeSides, availSide, hintFor } from './story.js';
 import { IT, SHOPS, SELLERS } from './items.js';
-import { ctlPrefs, saveCtl, editCtl } from './input.js';
+import { ctlPrefs, saveCtl, editCtl, VIEW, setZoom } from './input.js';
 import { rhythmGame, orderGame, timingGame, mashGame, changeGame } from './mini.js';
 import { ARCADE, arcadeGame } from './arcade.js';
+import { NET, host, join, leave, online, netTick, sayNet, emoteNet, setShareSide, remoteNear } from './net.js';
+import { ACTS, actById, dates, slotsFor, slotFree, whenTxt, fmtH as fmtHour, cleanup as cleanDates } from './dates.js';
 import { reply, TOPICS, typeText, chatFriends, pushMsg, unreadTotal, spontaneous, chatName } from './chat.js';
 
 export const G = { pedNames: {}, pedLooks: {}, busy: false, followers: [], parked: null, job: null, course: null, race: null, lastSave: 0, onQuit: null };
@@ -346,19 +348,75 @@ async function ending() {
 export async function interact() {
   if (G.busy || H.length) return; const p = W.player, f = front(.85);
   const n = npcNear(f.x, f.y, 1.1) || npcNear(p.x, p.y, .9); if (n) { if (p.mode === 'car') { toast('Bájate del auto para conversar (B).'); return; } talkTo(n); return; }
+  const rn = remoteNear(f.x, f.y, 1.2) || remoteNear(p.x, p.y, .9); if (rn) { busy(() => remoteTalk(rn)); return; }
   const pd = p.mode !== 'car' && (pedNear(f.x, f.y, 1.1) || pedNear(p.x, p.y, .9)); if (pd) { talkPed(pd); return; }
   if (W.map.outdoor) {
     if (p.mode === 'car') { const pu = nearObj(p.x, p.y, ['pump'], 1.8); if (pu) { busy(refuelMenu); return; } }
     const o = nearObj(f.x, f.y, null, 1) || nearObj(p.x, p.y, null, .9);
     if (G.parked && S.veh.car && p.mode !== 'car' && dist(p.x, p.y, S.veh.car.pos.x, S.veh.car.pos.y) < 1.8) { if (CAT()) { catNo(); return; } if (!has('licencia')) { toast('Necesitas licencia de conducir.'); return; } removeActor(G.parked); G.parked = null; p.x = S.veh.car.pos.x; p.y = S.veh.car.pos.y; setMode('car'); toast(`🚗 Bencina: ${S.veh.car.fuel.toFixed(1)} L · B para bajarte`); return; }
     if (o) { await useOutdoor(o); return; }
+    if (p.mode === 'walk' && onPier()) { busy(fishing); return; }
     const big = nearFurn(p.x, p.y, 2.2); if (big && ['ferris', 'carousel', 'coaster'].includes(big.k)) { busy(() => ride(big.k)); return; }
   } else {
     const fu = nearFurn(f.x, f.y, .9) || nearFurn(p.x, p.y, .8); if (fu) { busy(() => useFurn(fu)); return; }
   }
 }
+/* ---------- Playa ---------- */
+async function changeBooth() { // caseta / baño: cambiarse de ropa (incluye traje de baño)
+  if (CAT()) { await say(null, 'Miau. (Los gatos ya vienen con su abrigo puesto.)'); return; }
+  const list = outfitsFor(S.pc), cur = S.outfit[S.pc] || 0;
+  const i = await choose([...list.map((o, k) => ({ label: (k === cur ? '✔ ' : o.o.swim ? '🩱 ' : '👕 ') + o.n })), { label: 'Cancelar' }], { cancel: list.length, title: 'Caseta · Cambiarse de ropa', sel: cur });
+  if (i >= list.length) return; S.outfit[S.pc] = i; S.flags.wear = null; await transition(() => rebuildPlayer(), '🚪 Cambiándose en la caseta...', 400); sfx('get'); toast(list[i].o.swim ? `🩱 ¡List${pc().fem ? 'a' : 'o'} para nadar!` : `✨ ${list[i].n}`);
+}
+async function beachKiosk() {
+  const menu = [['helado_f', 3], ['helado_c', 4], ['helado_l', 3], ['jugo_p', 2]];
+  const i = await choose([...menu.map(([k, pr]) => ({ label: `${IT[k].e} ${IT[k].n}`, sub: `$${pr}` })), { label: 'Nada, gracias' }], { cancel: menu.length, title: '🍦 Kiosco de la playa' }); if (i >= menu.length) return;
+  const [k, pr] = menu[i]; if (S.money < pr) { toast('No te alcanza.'); return; } addMoney(-pr); sfx('cash');
+  const j = await ask(null, '¿Te lo comes ahora o lo guardas?', ['¡Ahora!', 'Guardarlo']); if (j === 1) giveItem(k); else { S.needs.h = Math.min(100, (S.needs.h || 0) + 15); toast('😋 ¡Delicioso y fresquito!'); }
+}
+async function sunbathe() {
+  const i = await ask(null, 'Quitasol y reposera: $4 por una hora. ¿Arrendar?', ['Arrendar', 'No']); if (i !== 0) return; if (S.money < 4) { toast('No te alcanza.'); return; }
+  addMoney(-4); await transition(() => { S.min += 60; S.needs.e = Math.min(100, S.needs.e + 20); }, '⛱️ Tomando sol con bloqueador... ¡qué rico!', 1100);
+  if (playerLook().swim && S.flags.sunStar !== S.day) { S.flags.sunStar = S.day; S.stars++; toast('⭐ ¡Un día perfecto de playa!'); } else toast('😎 Descansaste un montón.');
+}
+async function shellfish(o) { // mariscar entre las rocas
+  const kk = 'rockp_' + o.x + ',' + o.y; if (S.flags[kk] === S.day) { await say(null, 'Ya buscaste entre estas rocas hoy. Vuelve mañana, con otra marea.'); return; }
+  S.flags[kk] = S.day; const r = await timingGame({ title: 'Mariscando entre las rocas', rounds: 3, zone: .2, speed: 1.2, icon: '🦀', label: 'Levanta la piedra cuando el cangrejito esté en la zona', color: '#3fb6ff' });
+  const pool = ['caracola', 'almeja', 'choro', 'cangrejo', 'estrella']; const n = r.ratio > .85 ? 3 : r.ratio > .4 ? 2 : 1;
+  for (let k = 0; k < n; k++) giveItem(pool[Math.min(pool.length - 1, Math.floor(Math.random() * (2 + n + (r.ratio > .85 ? 1 : 0))))]);
+  S.stats.mariscos = (S.stats.mariscos || 0) + n;
+}
+async function fishing() {
+  if (CAT()) { await say(null, '¡Miau! Mira el agua fijamente... los peces se ríen.'); return; }
+  const n = S.flags.fishD === S.day ? S.flags.fishN || 0 : 0; if (n >= 6) { await say(null, 'Por hoy ya pescaste bastante. ¡Hay que dejar peces para mañana!'); return; }
+  const i = await ask(null, 'Don Tomás te presta una caña. ¿Pescar desde el muelle?', ['¡A pescar!', 'No']); if (i !== 0) return;
+  await transition(() => { S.min += 20; }, '🎣 Esperando que piquen...', 900);
+  const r = await timingGame({ title: '¡Picó un pez!', rounds: 2, zone: .16, speed: 1.5, icon: '🎣', label: 'Tira de la caña en la zona', color: '#38d39f' });
+  S.flags.fishD = S.day; S.flags.fishN = n + 1;
+  if (r.ratio < .3) { if (Math.random() < .5) giveItem('bota'); else toast('Se escapó... ¡casi!'); return; }
+  giveItem(r.ratio > .9 && Math.random() < .5 ? 'corvina' : r.ratio > .6 ? 'jurel' : 'pejerrey'); S.stats.peces = (S.stats.peces || 0) + 1; sfx('get');
+}
+async function boatRent() {
+  const i = await ask(null, 'Lancha a motor: $6 por paseo. ¡Recorre la bahía!', ['Arrendar', 'No']); if (i !== 0) return; if (S.money < 6) { toast('No te alcanza.'); return; }
+  const p = W.player, m = W.map; let spot = null;
+  for (let rad = 1; rad < 3 && !spot; rad++) for (let dy = -rad; dy <= rad && !spot; dy++) for (let dx = -rad; dx <= rad && !spot; dx++) { const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy; if (x >= 0 && y >= 0 && x < m.w && y < m.h && m.sol[gi(m, x, y)] === 2) spot = [x + .5, y + .5]; }
+  if (!spot) { toast('No hay agua libre al lado. Acércate más al borde del muelle.'); return; }
+  addMoney(-6); await transition(() => { p.x = spot[0]; p.y = spot[1]; setMode('boat'); }, '🚤 ¡A navegar!', 500); toast('🚤 B para volver a tierra (cerca del muelle o la orilla).');
+}
+export function leaveBoat() {
+  const p = W.player, m = W.map; let best = null, bd = 2.2;
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy; if (x < 0 || y < 0 || x >= m.w || y >= m.h) continue; if (m.sol[gi(m, x, y)]) continue; const d = dist(p.x, p.y, x + .5, y + .5); if (d < bd) { bd = d; best = [x + .5, y + .5]; } }
+  if (!best) { toast('Acércate al muelle o a la orilla para bajarte.'); return; }
+  busy(() => transition(() => { setMode('walk'); p.x = best[0]; p.y = best[1]; }, '⚓ De vuelta en tierra', 400));
+}
+const onPier = () => { const p = W.player, m = W.map; if (!m.beach) return false; const t = m.g[gi(m, Math.floor(p.x), Math.floor(p.y))]; if (t !== 'plank') return false; return [[1, 0], [-1, 0], [0, 1]].some(([dx, dy]) => m.g[gi(m, clamp(Math.floor(p.x) + dx, 0, m.w - 1), clamp(Math.floor(p.y) + dy, 0, m.h - 1))] === 'water'); };
 async function useOutdoor(o) {
   const k = o.k, key = `${o.x},${o.y}`;
+  if (k === 'kioskb') return busy(beachKiosk);
+  if (k === 'cabana') return busy(changeBooth);
+  if (k === 'umb' && W.map.beach) return busy(sunbathe);
+  if (k === 'rockp') return busy(() => shellfish(o));
+  if (k === 'boat') return busy(boatRent);
   if (k === 'rental') return busy(rentalMenu);
   if (k === 'sign') return busy(() => say(null, W.map.signs[key] || 'Un letrero.'));
   if (k === 'board') return busy(boardMenu);
@@ -408,7 +466,16 @@ async function ride(k) {
   if (!has('ticket') && S.money < 5) { await say(null, 'Cada juego cuesta $5 o una entrada.'); return; }
   const nm = { ferris: 'la noria', carousel: 'el carrusel', coaster: 'la montaña rusa' }[k]; const i = await ask(null, `¿Subir a ${nm}? (${has('ticket') ? '1 entrada' : '$5'})`, ['¡Sí!', 'No']); if (i !== 0) return;
   if (has('ticket')) takeItem('ticket'); else addMoney(-5);
-  await transition(() => { S.min += 30; S.stats.rides = (S.stats.rides || 0) + 1; if (k === 'ferris') S.flags.rodeFerris = 1; }, k === 'coaster' ? '🎢 ¡AAAAAH!' : k === 'ferris' ? '🎡 Toda la ciudad se ve desde arriba...' : '🎠 ¡Vueltas y vueltas!', 1400);
+  const rd = E.world?.rides?.[k]; S.stats.rides = (S.stats.rides || 0) + 1; if (k === 'ferris') S.flags.rodeFerris = 1;
+  if (!rd) { await transition(() => { S.min += 30; }, '🎡 ¡Qué divertido!', 1400); return; }
+  // subirse de verdad: el personaje va en el juego y la cámara lo sigue (B para bajarse antes)
+  const p = W.player, back = { x: p.x, y: p.y }, z0 = E.zoom; let stop = false; const hb = b => { if (b === 'b') stop = true; }; pushH(hb);
+  await transition(() => { W.ride = { ...rd, flat: k !== 'coaster' }; p.o.quaternion.identity(); if (rd.roof) { rd.roof.material.transparent = true; rd.roof.material.opacity = .25; rd.roof.material.depthWrite = false; rd.roof.material.needsUpdate = true; } E.zoom = k === 'ferris' ? 1.15 : .85; }, k === 'coaster' ? '🎢 ¡Abróchate el cinturón!' : k === 'ferris' ? '🎡 Subiendo a la noria...' : '🎠 ¡Elige tu caballito!', 500);
+  banner(k === 'coaster' ? '🎢 ¡AAAAAAH!' : k === 'ferris' ? '🎡 ¡Toda la ciudad desde arriba!' : '🎠 ¡Vueltas y vueltas!'); if (k === 'coaster') sfx('perfect');
+  const T = k === 'ferris' ? 16000 : k === 'coaster' ? 13000 : 10000, t0 = performance.now();
+  while (!stop && performance.now() - t0 < T) await wait(100);
+  popH(hb);
+  await transition(() => { if (rd.roof) { rd.roof.material.opacity = 1; rd.roof.material.transparent = false; rd.roof.material.depthWrite = true; rd.roof.material.needsUpdate = true; } W.ride = null; p.o.quaternion.identity(); p.o.rotation.set(0, p.dir, 0); p.x = back.x; p.y = back.y; E.zoom = z0; S.min += 30; }, '¡Qué divertido!', 500);
   sfx('get');
 }
 async function plotUse(o) {
@@ -440,6 +507,7 @@ export function endRent(forced) {
 export function pressB() {
   if (G.busy || H.length) return; const p = W.player; if (!p) return;
   if (p.mode === 'car') { if (G.course) { toast('Termina el examen primero.'); return; } const m = W.map; const sx = p.x + Math.cos(p.dir) * 1, sy = p.y - Math.sin(p.dir) * 1; S.veh.car.pos = { map: S.map, x: p.x, y: p.y, r: p.dir }; setMode('walk'); let ok = false; for (const [dx, dy] of [[Math.cos(p.dir), -Math.sin(p.dir)], [-Math.cos(p.dir), Math.sin(p.dir)], [0, 1], [0, -1], [1, 0], [-1, 0]]) { const nx = p.x + dx * .9, ny = p.y + dy * .9; if (!m.sol[gi(m, Math.floor(nx), Math.floor(ny))]) { p.x = nx; p.y = ny; ok = true; break; } } void sx; void sy; void ok; spawnParked(); return; }
+  if (p.mode === 'boat') { leaveBoat(); return; }
   if (p.mode === 'scooter') { if (nearStation()) endRent(false); else busy(async () => { const i = await ask(null, `No hay estación cerca. ¿Dejar el scooter aquí? (multa $${RENT.fee})`, ['Dejarlo', 'Seguir']); if (i === 0) endRent(false); }); return; }
   if (CAT()) { catNo(); return; }
   const out = W.map.outdoor; const seq = ['walk']; if (has('patines') || has('patines_pro')) seq.push('skate'); if (S.veh.bike && out) seq.push('bike');
@@ -463,7 +531,7 @@ export function timeTick(dt) {
   if (S.veh.rent && S.money < 1) { toast('🛴 Saldo insuficiente: el scooter se bloqueó.'); endRent(true); }
   if (S.min >= 26 * 60) { busy(async () => { await say(null, fmt('{N} se quedó dormid{a} de cansancio... ¡Mejor volver a casa más temprano!')); await sleep(); }); return; }
   if (S.min >= 24 * 60 && ph < 24 && hour() >= 24) { }
-  if (hour() !== ph) { refreshNPCs(); spawnFollowers(); if (hour() >= 8 && hour() <= 22 && Math.random() < .22) { const m = spontaneous(); if (m) { sfx('bell2'); toast(`📱 ${chatName(m.id)}: ${m.t.slice(0, 60)}`); } } }
+  if (hour() !== ph) { refreshNPCs(); spawnFollowers(); cleanDates(); if (hour() >= 8 && hour() <= 20 && Math.random() < .12) { const m = offerDate(); if (m) { sfx('bell2'); toast(`📱 ${chatName(m.id)}: ${m.t.slice(0, 70)}`); } } else if (hour() >= 8 && hour() <= 22 && Math.random() < .22) { const m = spontaneous(); if (m) { sfx('bell2'); toast(`📱 ${chatName(m.id)}: ${m.t.slice(0, 60)}`); } } }
 }
 
 /* ---------- HUD ---------- */
@@ -489,7 +557,7 @@ function hintTick() {
   const db = doorAhead(); if (n && p.mode !== 'car') t = `A · Hablar con ${n.def.name}`;
   else if (pdn) t = 'A · Hablar con ' + (G.pedNames['ped_' + pdn.id] || 'la persona');
   else if (db && p.mode !== 'car') { const why = closedReason(db); t = why ? '🔒 ' + why : `↑ Entrar a ${db.n}`; }
-  else if (W.map.outdoor) { const o = nearObj(f.x, f.y, null, 1) || nearObj(p.x, p.y, null, .9); if (G.parked && S.veh.car && p.mode !== 'car' && dist(p.x, p.y, S.veh.car.pos.x, S.veh.car.pos.y) < 1.8) t = 'A · Subir al auto'; else if (o && o.k === 'rental') t = p.mode === 'scooter' ? 'A · Devolver scooter' : 'A · Arrendar scooter'; else if (o && ['sign', 'board', 'plot', 'rock', 'pump', 'mail', 'tickets', 'ringtoss', 'bench'].includes(o.k)) t = 'A · Mirar'; else { const big = nearFurn(p.x, p.y, 2.2); if (big && ['ferris', 'carousel', 'coaster'].includes(big.k)) t = 'A · Subir al juego'; } if (p.mode === 'car' && nearObj(p.x, p.y, ['pump'], 1.8)) t = 'A · Cargar bencina'; }
+  else if (W.map.outdoor) { const o = nearObj(f.x, f.y, null, 1) || nearObj(p.x, p.y, null, .9); if (G.parked && S.veh.car && p.mode !== 'car' && dist(p.x, p.y, S.veh.car.pos.x, S.veh.car.pos.y) < 1.8) t = 'A · Subir al auto'; else if (o && o.k === 'rental') t = p.mode === 'scooter' ? 'A · Devolver scooter' : 'A · Arrendar scooter'; else if (o && { kioskb: 1, cabana: 1, rockp: 1, boat: 1, umb: W.map.beach }[o.k]) t = { kioskb: 'A · Kiosco de helados', cabana: 'A · Cambiarse de ropa', rockp: 'A · Mariscar', boat: 'A · Arrendar lancha', umb: 'A · Arrendar quitasol' }[o.k]; else if (o && ['sign', 'board', 'plot', 'rock', 'pump', 'mail', 'tickets', 'ringtoss', 'bench'].includes(o.k)) t = 'A · Mirar'; else { const big = nearFurn(p.x, p.y, 2.2); if (big && ['ferris', 'carousel', 'coaster'].includes(big.k)) t = 'A · Subir al juego'; } if (p.mode === 'car' && nearObj(p.x, p.y, ['pump'], 1.8)) t = 'A · Cargar bencina'; if (!t && p.mode === 'walk' && onPier()) t = 'A · Pescar'; if (p.mode === 'boat') t = 'B · Bajar de la lancha'; }
   else { const fu = nearFurn(f.x, f.y, .9) || nearFurn(p.x, p.y, .8); if (fu && !['rug', 'window', 'poster', 'plant', 'chair', 'table', 'tableR', 'rack', 'shelf', 'counter', 'kcounter', 'bench', 'sofa', 'banner', 'clock', 'speaker', 'stage', 'neonsign', 'foam', 'skatewall', 'shopfront', 'foodcourt', 'escalator', 'fountainI', 'parcels', 'bikerack', 'toolwall', 'fridgewall', 'icecase', 'popcorn', 'register', 'desk', 'sdesk', 'tdesk', 'mixer', 'amp', 'disco', 'surfboard', 'boards', 'salon', 'sink', 'mannequin', 'racks2', 'fruit', 'foodshelf', 'claw', 'stove', 'coffee'].includes(fu.k)) t = 'A · Usar'; }
   el.hidden = !t; el.textContent = t;
 }
@@ -498,12 +566,53 @@ function cansTick() { const p = W.player; for (const c of W.cans) { if (!c.got &
 
 export function gameTick(dt) {
   W.t += dt; W.frame++;
-  checkWarps(); checkEdges(); questTick(dt); jobTick(); cansTick(); timeTick(dt);
+  checkWarps(); checkEdges(); questTick(dt); jobTick(); cansTick(); timeTick(dt); if (W.frame % 20 === 0) datesTick(); netTick(dt);
   if (W.frame % 15 === 0) { hud(); }
   if (W.frame % 6 === 0) hintTick();
 }
 
 /* ---------- Menú del teléfono ---------- */
+/* ---------- Jugar en línea ---------- */
+const ERRS = { 'peer-unavailable': 'No se encontró esa partida. Revisa el código y que tu amigo tenga el juego abierto.', timeout: 'No se pudo conectar (tiempo agotado). Prueben los dos con Wi-Fi o datos y vuelvan a intentarlo.', network: 'Sin conexión a internet.', 'server-error': 'El servidor de conexión no responde. Intenta en un rato.', full: 'Esa partida ya tiene 2 jugadores.', code: 'El código tiene 6 letras o números.', 'browser-incompatible': 'Este teléfono no permite juego en línea.' };
+NET.onEvent = (type, d) => {
+  if (type === 'joined') { sfx('bell2'); banner(`🌐 ¡${d.name} se unió!`); toast(NET.role === 'host' ? `🌐 ${d.name} está jugando contigo` : `🌐 Te uniste a la partida de ${d.name}`); refreshNPCs(); }
+  else if (type === 'left') { toast('🌐 Tu amigo se desconectó.'); refreshNPCs(); }
+  else if (type === 'say') { sfx('blip'); toast(`🌐 ${NET.remote?.who?.name || 'Amigo'}: ${d}`); }
+  else if (type === 'emote') sfx('blip');
+  else if (type === 'story') { sfx('get'); toast('📖 ¡La historia avanzó junto a tu amigo!'); }
+  else if (type === 'who') refreshNPCs();
+  else if (type === 'error') toast('🌐 ' + (ERRS[d] || 'Error de conexión: ' + d));
+};
+async function onlineMenu() {
+  if (!online() && NET.status !== 'waiting') {
+    const i = await choose([{ label: '🏠 Crear partida en línea', sub: 'Comparte un código con un amigo' }, { label: '🔑 Unirme con un código' }, { label: 'Volver' }], { cancel: 2, pos: 'menu', title: '🌐 Jugar en línea' });
+    if (i === 0) { toast('🌐 Creando partida...'); try { await host(); } catch { return; } }
+    else if (i === 1) {
+      let code = null; await panel('<h3>🔑 Unirme a una partida</h3><p>Escribe el código de 6 letras que aparece en el teléfono de tu amigo.</p><div class="chatin"><input class="netcode" maxlength="6" placeholder="ABC123" style="text-transform:uppercase;letter-spacing:6px;font-size:24px;text-align:center"><button class="btn pink">Unirme</button></div>', (p, done) => { const inp = p.querySelector('input'), b = p.querySelector('.chatin button'); const go = () => { code = inp.value; done(); }; b.onclick = go; inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') go(); }; setTimeout(() => inp.focus(), 100); });
+      if (!code) return; toast('🌐 Conectando...'); try { await join(code); } catch (e) { if (e && e.message === 'code') toast('🌐 ' + ERRS.code); return; }
+      return;
+    } else return;
+  }
+  // partida activa
+  const r = NET.remote?.who;
+  await panel(`<h3>🌐 Jugar en línea</h3>${NET.role === 'host' ? `<p>Código de tu partida:</p><div class="netbig">${NET.code}</div><p class="tip">Tu amigo abre Soy Vale → 📱 → 🌐 Jugar en línea → Unirme, y escribe este código.</p>` : ''}
+    <p>${r ? `Jugando con <b>${esc(r.name)}</b> ${NET.role === 'host' ? '(en tu partida)' : '(en su partida)'}` : 'Esperando a que alguien se una...'}</p>
+    <p>📖 La historia principal avanza para los dos.</p>
+    <div class="quick net-q"></div><div class="chatin"><input maxlength="120" placeholder="Mensaje para tu amigo..."><button class="btn pink">➤</button></div>`, (p, done) => {
+    const q = p.querySelector('.quick'), inp = p.querySelector('input'), sb = p.querySelector('.chatin button');
+    const sendT = () => { const t = inp.value.trim(); if (!t) return; sayNet(t); inp.value = ''; toast('🌐 Enviado'); }; sb.onclick = sendT; inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') sendT(); };
+    const add = (txt, f, cls = 'ghost') => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = txt; b.onclick = f; q.appendChild(b); return b; };
+    for (const e of ['👋', '😂', '❤️', '🛼', '⭐', '📍 ¡Ven aquí!']) add(e, () => { emoteNet(e); toast('🌐 ' + e); });
+    if (NET.role === 'host') { const b = add(`🗺️ Misiones secundarias: ${NET.shareSide ? 'juntos' : 'separados'}`, () => { setShareSide(!NET.shareSide); b.textContent = `🗺️ Misiones secundarias: ${NET.shareSide ? 'juntos' : 'separados'}`; }, 'pink'); }
+    else add(`🗺️ Misiones secundarias: ${NET.shareSide ? 'juntos' : 'separados'} (lo elige el anfitrión)`, () => { });
+    add('🔌 Desconectar', () => { leave(); toast('🌐 Desconectado'); refreshNPCs(); done(); }, 'ghost');
+  });
+}
+async function remoteTalk(r) {
+  const opts = ['👋 ¡Hola!', '🛼 ¡Patinemos!', '📍 ¡Sígueme!', '❤️ ¡Eres genial!', '😂 ¡Jajaja!', '💬 Escribir...'];
+  const i = await choose([...opts.map(l => ({ label: l })), { label: 'Cancelar' }], { cancel: opts.length, title: `🌐 ${r.who?.name || 'Amigo'}` }); if (i >= opts.length) return;
+  if (i === opts.length - 1) { await onlineMenu(); return; } sayNet(opts[i]); NET.selfBub = opts[i]; toast('🌐 ' + opts[i]);
+}
 export async function phoneMenu() {
   if (G.busy || H.length) return;
   return busy(async () => {
@@ -511,6 +620,7 @@ export async function phoneMenu() {
     const opts = [{ label: '📌 Misiones', f: missionsPanel }, { label: '🗺️ Mapa', f: mapPanel }, { label: '🎒 Mochila', f: bagPanel }, { label: '💞 Amigos', f: friendsPanel }, { label: '🚦 Vehículos', f: vehPanel }];
     if (has('camara')) opts.push({ label: '📷 Tomar foto', f: photo });
     opts.splice(1, 0, { label: `💬 Mensajes${unreadTotal() ? ` (${unreadTotal()})` : ''}`, f: messagesMenu });
+    opts.splice(2, 0, { label: online() ? `🌐 En línea · ${NET.remote?.who?.name || ''}` : NET.status === 'waiting' ? `🌐 Código: ${NET.code}` : '🌐 Jugar en línea', f: onlineMenu });
     opts.push({ label: '💾 Guardar', f: async () => { writeSave(); toast('💾 Partida guardada en este teléfono'); } }, { label: '⚙️ Opciones', f: optionsMenu }, { label: '🚪 Volver al inicio', f: quitMenu }, { label: 'Cerrar' });
     const i = await choose(opts, { pos: 'menu', cancel: opts.length - 1, title: `📱 ${pc().name}` });
     if (opts[i].f) await opts[i].f();
@@ -522,13 +632,65 @@ async function messagesMenu() {
   const i = await choose([...fs.map(id => { const l = (S.chats || {})[id] || []; const u = (S.unread || {})[id]; return { label: `${u ? '🔴 ' : ''}${chatName(id)}`, sub: l.length ? l[l.length - 1].t.slice(0, 22) + (l[l.length - 1].t.length > 22 ? '…' : '') : 'Sin mensajes' }; }), { label: 'Volver' }], { cancel: fs.length, pos: 'menu', title: '💬 Mensajes' });
   if (i < fs.length) await chatPanel(fs[i]);
 }
+/* ---------- Citas con amigos (se acuerdan por chat) ---------- */
+async function planDate(id) {
+  const fn = chatName(id);
+  const ai = await choose([...ACTS.map(a => ({ label: `${a.e} ${a.n[0].toUpperCase() + a.n.slice(1)}` })), { label: 'Cancelar' }], { cancel: ACTS.length, title: `📅 ¿Qué hacemos con ${fn}?` }); if (ai >= ACTS.length) return;
+  const act = ACTS[ai], sl = slotsFor(act); if (!sl.length) { toast('No quedan horarios para eso. ¡Prueba otra cosa!'); return; }
+  const ti = await choose([...sl.map(o => ({ label: `🕒 ${whenTxt(o)}` })), { label: 'Cancelar' }], { cancel: sl.length, title: '¿Cuándo?' }); if (ti >= sl.length) return;
+  const o = sl[ti]; pushMsg(id, 1, `¿Vamos a ${act.n} ${whenTxt(o)}? ${act.e}`);
+  if (!slotFree(o.day, o.h)) { setTimeout(() => pushMsg(id, 0, '¡Uy! Ya tienes otro panorama a esa hora. ¿Otro día? 😅'), 900); return; }
+  const yes = hearts(id) >= 3 || Math.random() < .8;
+  setTimeout(() => {
+    if (yes) { dates().push({ fid: id, act: act.id, day: o.day, h: o.h, st: 'ok' }); pushMsg(id, 0, pick([`¡Sí! Nos vemos en ${act.place} ${whenTxt(o)} ${act.e}`, `¡Me encanta! ${whenTxt(o)[0].toUpperCase() + whenTxt(o).slice(1)} en ${act.place}. ¡No llegues tarde! 😄`])); toast(`📅 Cita: ${act.n} con ${fn} ${whenTxt(o)}`); }
+    else pushMsg(id, 0, pick(['Ese día no puedo, tengo que ayudar en casa 😕 ¿Otro día?', 'Mmm, justo tengo práctica. ¡Invítame otra vez!']));
+  }, 1100);
+}
+function offerDate() { // un amigo te invita
+  const fs = chatFriends().filter(f => hearts(f) >= 2 && !dates().some(d => d.fid === f && (d.st === 'ok' || d.st === 'offer'))); if (!fs.length) return null;
+  const id = pick(fs), act = pick(ACTS), sl = slotsFor(act).filter(o => slotFree(o.day, o.h)); if (!sl.length) return null; const o = pick(sl);
+  dates().push({ fid: id, act: act.id, day: o.day, h: o.h, st: 'offer' }); const t = `¿Te tinca ${act.n} ${whenTxt(o)}? ${act.e}`; pushMsg(id, 0, t); return { id, t };
+}
+function answerOffer(id, ok) {
+  const d = dates().find(x => x.fid === id && x.st === 'offer'); if (!d) return; const a = actById(d.act);
+  if (ok && !slotFree(d.day, d.h)) { pushMsg(id, 1, 'Justo a esa hora tengo otro panorama 😅'); d.st = 'no'; setTimeout(() => pushMsg(id, 0, '¡Ok! Otro día será 😊'), 800); return; }
+  d.st = ok ? 'ok' : 'no'; pushMsg(id, 1, ok ? '¡Dale! Ahí nos vemos 🙌' : 'Esta vez no puedo, ¡pero otro día sí!');
+  setTimeout(() => pushMsg(id, 0, ok ? `¡Genial! ${whenTxt(d)[0].toUpperCase() + whenTxt(d).slice(1)} en ${a.place} ${a.e}` : '¡Ok! Otro día será 😊'), 800);
+  if (ok) toast(`📅 Cita: ${a.n} con ${chatName(id)} ${whenTxt(d)}`);
+}
+function datesTick() {
+  if (G.busy || H.length || !W.player) return; const t = S.day * 24 + S.min / 60;
+  for (const d of dates()) {
+    if (d.st !== 'ok') continue; const a = actById(d.act), T = d.day * 24 + d.h;
+    if (!d.rem && t >= T - 1 && t < T) { d.rem = 1; sfx('bell2'); toast(`📅 En una hora: ${a.n} con ${chatName(d.fid)} (${fmtH(d.h)})`); }
+    if (t > T + 2) { d.st = 'missed'; pushMsg(d.fid, 0, pick(['Te estuve esperando... ¿te pasó algo? 😢', '¡Oye! No llegaste. ¿Lo dejamos para otro día?'])); sfx('bell2'); toast(`📱 ${chatName(d.fid)}: te estuvo esperando...`); continue; }
+    if (t >= T - .5 && S.map === a.map) { const n = W.npcs.find(q => q.id === d.fid); if (n && dist(n.x, n.y, W.player.x, W.player.y) < 2.6) { d.st = 'done'; busy(() => dateEvent(n, d, a)); return; } }
+  }
+}
+async function dateEvent(n, d, a) {
+  const id = n.id, nm = chatName(id); W.talkNpc = n;
+  await say(n.def.name, pick([`¡{n}! ¡Llegaste! ${a.e}`, `¡Hola, {n}! Justo a tiempo.`, `¡Aquí estoy! Qué bueno verte, {n}.`]).replace('{n}', pc().short));
+  switch (a.id) {
+    case 'patinar': await say(n.def.name, '¡Vamos a la pista! Sigue el ritmo conmigo.'); { const r = await rhythmGame({ title: `Patinando con ${nm}`, track: 'rink', bars: 4 }); await say(n.def.name, r.ratio > .6 ? '¡Patinamos increíble juntos! 🛼✨' : '¡Qué risa cuando casi nos caímos! 😂'); } break;
+    case 'cine': { const mv = ['"Gatos del Espacio 3"', '"La Princesa de las Ruedas"', '"Misterio en la Noria"']; const i = await choose(mv.map(m => ({ label: '🎬 ' + m })), { title: '¿Qué película vemos?' }); await transition(() => { S.min += 110; }, `🍿 Viendo ${mv[i]} con ${nm}...`, 1600); await say(n.def.name, pick(['¡Lloré al final! No le digas a nadie 🥲', '¡La mejor película del año!', 'Me comí todas las cabritas, perdón 😅'])); } break;
+    case 'helado': { const fl = ['🍓 Frutilla', '🍫 Chocolate', '🍋 Limón', '🍦 Dulce de leche']; const i = await choose(fl.map(f => ({ label: f })), { title: '¿De qué lo pides? (invita ' + nm + ')' }); await transition(() => { S.min += 40; S.needs.h = Math.min(100, (S.needs.h || 0) + 20); }, `🍦 Tomando helado de ${fl[i].slice(3).toLowerCase()} con ${nm}...`, 1100); await say(n.def.name, '¡Qué rico! Deberíamos hacer esto más seguido.'); } break;
+    case 'mall': await transition(() => { S.min += 90; }, `🛍️ Recorriendo tiendas con ${nm}...`, 1300); await say(n.def.name, '¡Mira lo que encontré! Te lo regalo 🎁'); giveItem(pick(['pulsera', 'flores', 'cupcake'])); break;
+    case 'parque': await say(n.def.name, '¡Subamos a la montaña rusa! Yo invito 🎢'); S.items.ticket = (S.items.ticket || 0) + 1; await ride('coaster'); await say(n.def.name, '¡AAAH! ¡Otra vez! Bueno... mejor otro día 😂'); break;
+    case 'playa': await transition(() => { S.min += 90; }, `🏖️ Jugando en las olas con ${nm}...`, 1300); await say(n.def.name, '¡Encontré esto en la orilla para ti!'); giveItem(pick(['caracola', 'estrella'])); break;
+    case 'plaza': await transition(() => { S.min += 45; }, `🌳 Paseando por la plaza con ${nm}...`, 1000); { const h = hintFor(id); await say(n.def.name, h ? 'Te cuento algo que escuché: ' + h : '¡Qué lindo es conversar contigo!'); } break;
+  }
+  addHearts(id, 12); S.stars++; S.stats.dates = (S.stats.dates || 0) + 1; toast(`💞 ¡Linda salida con ${nm}! ⭐`); hideDlg();
+}
 async function chatPanel(id) {
   if (S.unread) S.unread[id] = 0;
   await panel(`<h3>💬 ${esc(chatName(id))}</h3><div class="chatlog"></div><div class="quick"></div><div class="chatin"><input maxlength="140" placeholder="Escribe un mensaje..."><button class="btn pink">➤</button></div>`, (p) => {
     const logEl = p.querySelector('.chatlog'), inp = p.querySelector('input'), btn = p.querySelector('.chatin button'), qk = p.querySelector('.quick');
     const render = () => { const l = (S.chats || {})[id] || []; logEl.innerHTML = l.map(m => `<div class="msg ${m.me ? 'me' : ''}">${esc(m.t)}</div>`).join('') + (p.typing ? '<div class="msg typing">escribiendo…</div>' : ''); logEl.scrollTop = logEl.scrollHeight; };
     const send = t => { t = (t || '').trim(); if (!t || p.typing) return; pushMsg(id, 1, t); sfx('blip'); inp.value = ''; p.typing = 1; render(); setTimeout(() => { if (!p.isConnected) { pushMsg(id, 0, reply(id, t)); return; } p.typing = 0; pushMsg(id, 0, reply(id, t)); if (S.unread) S.unread[id] = 0; sfx('sel'); render(); }, 900 + Math.random() * 900); };
-    for (const q of ['¡Hola! 👋', '¿Cómo estás?', '¿Sabes algo útil?', '¿Patinamos? 🛼', 'Cuéntame un chiste 😂']) { const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = q; b.onclick = () => send(q); qk.appendChild(b); }
+    const offer = dates().find(x => x.fid === id && x.st === 'offer');
+    if (offer) for (const [q, ok] of [['👍 ¡Dale!', 1], ['🙅 No puedo', 0]]) { const b = document.createElement('button'); b.className = 'btn pink'; b.textContent = q; b.onclick = () => { answerOffer(id, ok); qk.querySelectorAll('.btn.pink').forEach(x => x.remove()); render(); setTimeout(render, 900); }; qk.appendChild(b); }
+    { const b = document.createElement('button'); b.className = 'btn pink'; b.textContent = '📅 ¿Salimos?'; b.onclick = async () => { await planDate(id); render(); setTimeout(render, 1300); }; qk.appendChild(b); }
+    for (const q of ['¡Hola! 👋', '¿Cómo estás?', '¿Sabes algo útil?', 'Cuéntame un chiste 😂']) { const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = q; b.onclick = () => send(q); qk.appendChild(b); }
     btn.onclick = () => send(inp.value); inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') send(inp.value); };
     render();
   });
@@ -573,9 +735,10 @@ async function mapPanel() {
 }
 async function optionsMenu() {
   const cp = ctlPrefs(), CM = { der: 'Movimiento a la izquierda', izq: 'Movimiento a la derecha', libre: 'Libre' };
-  const opts = [`🔊 Sonido: ${S.sound !== false ? 'Sí' : 'No'}`, `✨ Calidad gráfica: ${['Baja', 'Media', 'Alta'][S.quality ?? 2]}`, '📤 Exportar partida (archivo)', `🎮 Controles: ${CM[cp.mode]}`, 'Volver'];
-  const i = await choose(opts, { cancel: 4, pos: 'menu' });
+  const opts = [`🔊 Sonido: ${S.sound !== false ? 'Sí' : 'No'}`, `✨ Calidad gráfica: ${['Baja', 'Media', 'Alta'][S.quality ?? 2]}`, '📤 Exportar partida (archivo)', `🎮 Controles: ${CM[cp.mode]}`, `🔍 Zoom: ${Math.round(100 / VIEW.zoom)}%`, 'Volver'];
+  const i = await choose(opts, { cancel: 5, pos: 'menu' });
   if (i === 3) return controlsMenu();
+  if (i === 4) { const z = await choose(['🔎 Más cerca', '🔍 Normal', '🗺️ Más lejos', '🛰️ Muy lejos', 'Volver'], { cancel: 4, pos: 'menu', title: 'Zoom (también: pellizca con dos dedos y arrastra para mover la vista)' }); if (z < 4) { setZoom([.65, 1, 1.35, 1.75][z]); VIEW.pan.x = VIEW.pan.z = 0; } return; }
   if (i === 0) { S.sound = S.sound === false; setVolume(S.sound); }
   if (i === 1) { S.quality = ((S.quality ?? 2) + 1) % 3; applyQuality(); toast('Calidad: ' + ['Baja', 'Media', 'Alta'][S.quality]); }
   if (i === 2) exportSave();

@@ -145,10 +145,12 @@ export function frame(dt, t, focus, hourF, night, opt = {}) {
   dynRes(dt, t);
   const m = E.map, L = sample(hourF);
   // cámara diorama
-  const z = E.zoom * (opt.zoom || 1), off = E.indoor ? _v.set(0, 13 * z, 11.5 * z) : _v.set(0, 17 * z, 14.5 * z);
+  // zoom del usuario (pellizco) y, con el teléfono vertical, encuadre más alejado para ver más mapa a los lados
+  const asp = innerWidth / innerHeight, portrait = asp < 1 ? clamp(1 / asp, 1, 2.1) * .78 : 1;
+  const z = E.zoom * (opt.zoom || 1) * (E.userZoom || 1) * Math.max(1, portrait), off = E.indoor ? _v.set(0, 13 * z, 11.5 * z) : _v.set(0, 17 * z, 14.5 * z);
   let fx = focus.x, fz = focus.z;
   if (E.indoor) { fx = clamp(fx, Math.min(m.w / 2, 6), Math.max(m.w / 2, m.w - 6)); fz = clamp(fz, Math.min(m.h / 2, 4), Math.max(m.h / 2, m.h - 3)); }
-  _w.set(fx, 0, fz + (E.indoor ? -.5 : 0));
+  _w.set(fx + (E.pan?.x || 0), 0, fz + (E.indoor ? -.5 : 0) + (E.pan?.z || 0));
   if (opt.snap) { E.camLook.copy(_w); } else E.camLook.lerp(_w, 1 - Math.exp(-dt * 6));
   E.camPos.copy(E.camLook).add(off); E.camera.position.copy(E.camPos); E.camera.lookAt(E.camLook);
   // sol que sigue al jugador (con ajuste al texel para evitar parpadeo de sombras)

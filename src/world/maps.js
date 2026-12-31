@@ -152,6 +152,11 @@ function buildCDS() {
   put(m, 22, 20, 'castle'); put(m, 41, 21, 'rock'); put(m, 1, 20, 'rock'); put(m, 9, 21, 'rock');
   put(m, 21, 12, 'sign'); m.signs['21,12'] = 'Costa del Sol · ¡Sol, mar y amigos!';
   m.rentals = [[16, 12]]; put(m, 16, 12, 'rental');
+  // playa: kiosco de helados, casetas para cambiarse, rocas para mariscar, lanchas en el muelle
+  put(m, 8, 13, 'kioskb'); put(m, 30, 13, 'kioskb'); put(m, 11, 13, 'cabana'); put(m, 25, 13, 'cabana');
+  for (const [x, y] of [[37, 22], [38, 21], [39, 22], [40, 21], [42, 22], [43, 21], [2, 22], [3, 21], [4, 22]]) put(m, x, y, 'rockp');
+  put(m, 35, 23, 'boat'); put(m, 33, 24, 'boat'); put(m, 35, 25, 'boat');
+  for (const [x, y] of [[18, 16], [32, 17], [8, 18]]) put(m, x, y, 'umb');
   for (const x of [4, 13, 29, 41]) putFree(m, x, 11, 'lamp');
   m.exits = { w: { to: 'ba', label: 'Buenos Aires', fuel: 8, hours: 1 } };
   return m;
@@ -232,8 +237,8 @@ function buildRooms() {
 }
 function linkDoors() { for (const m of Object.values(MAPS)) for (const b of m.bld) { const r = MAPS[b.to]; if (r) r.out = { map: m.id, x: b.x + b.door + .5, y: b.y + b.h + .5, b }; }
   for (const id of ['homeN', 'homeS']) if (MAPS[id] && MAPS.homeL) MAPS[id].out = MAPS.homeL.out; }
-export const SOLID_OBJ = new Set(['tree', 'palm', 'bush', 'fence', 'lamp', 'bench', 'sign', 'board', 'fbed', 'flowerbed', 'rock', 'umb', 'castle', 'mail', 'hydr', 'stop', 'B', 'X', 'F', 'fountain', 'busv', 'plot', 'pump', 'rental', 'statue', 'ringtoss', 'kiosk', 'tickets', 'tickets2', 'trash', 'ferris', 'coaster', 'carousel']);
-function computeSolid(m) { m.sol = new Uint8Array(m.w * m.h); for (let y = 0; y < m.h; y++)for (let x = 0; x < m.w; x++) { const i = gi(m, x, y); let s = SOLID_OBJ.has(m.o[i]) ? 1 : 0; if (m.g[i] === 'water') s = 1; if (m.indoor && y < 1) s = 1; m.sol[i] = s; } for (const k in m.warps) if (m.warps[k].door) { const [x, y] = k.split(',').map(Number); m.sol[gi(m, x, y)] = 1; } }
+export const SOLID_OBJ = new Set(['kioskb', 'cabana', 'rockp', 'tree', 'palm', 'bush', 'fence', 'lamp', 'bench', 'sign', 'board', 'fbed', 'flowerbed', 'rock', 'umb', 'castle', 'mail', 'hydr', 'stop', 'B', 'X', 'F', 'fountain', 'busv', 'plot', 'pump', 'rental', 'statue', 'ringtoss', 'kiosk', 'tickets', 'tickets2', 'trash', 'ferris', 'coaster', 'carousel']);
+function computeSolid(m) { m.sol = new Uint8Array(m.w * m.h); for (let y = 0; y < m.h; y++)for (let x = 0; x < m.w; x++) { const i = gi(m, x, y); let s = SOLID_OBJ.has(m.o[i]) ? 1 : 0; if (m.g[i] === 'water') s = s || 2; /* agua: nadar con traje de baño o andar en lancha */ if (m.indoor && y < 1) s = 1; m.sol[i] = s; } for (const k in m.warps) if (m.warps[k].door) { const [x, y] = k.split(',').map(Number); m.sol[gi(m, x, y)] = 1; } }
 export function buildAll() { buildBA(); buildCDS(); buildRooms(); linkDoors(); for (const m of Object.values(MAPS)) computeSolid(m); }
 // Casillas por las que puede andar un auto
 export const CAR_OK = new Set(['road', 'cross', 'bikex', 'parking', 'gas']);

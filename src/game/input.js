@@ -73,3 +73,23 @@ export function editCtl() {
     ov.querySelector('[data-k=r]').onclick = () => end(false);
   });
 }
+
+/* ---------- Zoom con dos dedos y mover la vista arrastrando (vertical y horizontal) ---------- */
+export const VIEW = { zoom: +(localStorage.getItem('vsr_zoom') || 1), pan: { x: 0, z: 0 }, dragging: false };
+export function setZoom(z) { VIEW.zoom = Math.min(1.9, Math.max(.45, z)); localStorage.setItem('vsr_zoom', VIEW.zoom.toFixed(2)); }
+export function setupView(canvas) {
+  const pts = new Map(); let d0 = 0, z0 = 1, last = null;
+  canvas.addEventListener('pointerdown', e => { if (H.length) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.setPointerCapture(e.pointerId); if (pts.size === 2) { const [a, b] = [...pts.values()]; d0 = Math.hypot(a.x - b.x, a.y - b.y); z0 = VIEW.zoom; } last = { x: e.clientX, y: e.clientY }; });
+  canvas.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size >= 2) { const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (d0 > 10) setZoom(z0 * d0 / d); }
+    else if (last) { const k = 26 * VIEW.zoom / Math.max(innerHeight, 320); const dx = e.clientX - last.x, dy = e.clientY - last.y; if (Math.abs(dx) + Math.abs(dy) > 0) { VIEW.pan.x -= dx * k; VIEW.pan.z -= dy * k * 1.25; VIEW.dragging = true; const L = 14; VIEW.pan.x = Math.max(-L, Math.min(L, VIEW.pan.x)); VIEW.pan.z = Math.max(-L, Math.min(L, VIEW.pan.z)); } last = { x: e.clientX, y: e.clientY }; }
+  });
+  const up = e => { pts.delete(e.pointerId); if (pts.size === 1) { const [a] = [...pts.values()]; last = { x: a.x, y: a.y }; } if (!pts.size) { last = null; VIEW.dragging = false; } };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('wheel', e => { e.preventDefault(); setZoom(VIEW.zoom * (e.deltaY > 0 ? 1.08 : 1 / 1.08)); }, { passive: false });
+  canvas.addEventListener('dblclick', () => { VIEW.pan.x = VIEW.pan.z = 0; });
+  addEventListener('keydown', e => { if (e.code === 'Equal' || e.code === 'NumpadAdd') setZoom(VIEW.zoom / 1.1); if (e.code === 'Minus' || e.code === 'NumpadSubtract') setZoom(VIEW.zoom * 1.1); });
+}
+// la vista vuelve sola al personaje cuando camina
+export function viewTick(dt, moving) { if (VIEW.dragging || !moving) return; const k = Math.min(1, dt * 2.5); VIEW.pan.x -= VIEW.pan.x * k; VIEW.pan.z -= VIEW.pan.z * k; }

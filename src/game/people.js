@@ -1,3 +1,4 @@
+import { activeDate, actById } from './dates.js';
 // Personajes: jugables, NPCs, horarios, frases y regalos.
 import { S, weekend, hour } from '../core/state.js';
 
@@ -108,7 +109,10 @@ export const OUTFITS = {
     { n: 'Invierno', o: { jacket: '#7a4f2a', pants: '#2a2a3a', beanie: '#e05a5a', scarf: '#ffd34d' } },
   ],
 };
-export const outfitsFor = id => OUTFITS[id] || OUTFITS._;
+const OFF = { jacket: null, hood: 0, bag: null, scarf: null, beanie: null, phones: null, cap: null, apron: null, stripe: null, bow: null, socks: null, arms: null, skirt: 0, ruffle: 0, print: 0, sandals: 1 };
+const SWIM = { vale: { swim: 1, shirt: '#ff5fa8', pants: '#ff5fa8', print: 1, shoes: '#d9b77a', moon: '#3fb6b0' }, victor: { swim: 'trunks', pants: '#3f7aff', shoes: '#2c2c30' }, luna: { swim: 1, shirt: '#ffd34d', pants: '#ffd34d', shoes: '#ffffff' } };
+// el traje de baño se agrega a la ropa de cada personaje
+export const outfitsFor = id => { const base = OUTFITS[id] || OUTFITS._; const P = PCS[id]; if (!P || P.animal) return base; const sw = SWIM[id] || (P.fem ? { swim: 1, shirt: '#38d39f', pants: '#38d39f', shoes: '#ffffff' } : { swim: 'trunks', pants: '#ff7a3d', shoes: '#ffffff' }); return [...base, { n: 'Traje de baño', o: { ...OFF, ...sw } }]; };
 export const playerLook = () => {
   const base = { ...pc().look, ...(S.look[S.pc] || {}) };
   const of = outfitsFor(S.pc)[S.outfit?.[S.pc] || 0]; if (of) Object.assign(base, of.o);
@@ -218,14 +222,16 @@ export const NPCS = [
   { id: 'gato', name: 'Gatito', animal: 'cat', col: '#a0a0a8', fixed: ['pets', 5, 6, 2] },
 ];
 // Quién aparece según el personaje elegido
+export const NETS = { pc: null }; // personaje del otro jugador en línea (su NPC se oculta)
 export function npcActive(n) {
-  if (n.id === S.pc) return false;
+  if (n.id === S.pc || n.id === NETS.pc) return false;
   if (n.id === 'tamara') return S.pc === 'luna';
   if (n.id === 'luna' && n.role === 'coach') return S.pc !== 'luna';
   return true;
 }
 export const npcById = id => NPCS.find(n => n.id === id);
 export function schedFor(n) {
+  const dt = activeDate(n.id); if (dt) { const a = actById(dt.act); if (a) return { map: a.map, x: a.x + .8, y: a.y, wr: 0 }; } // va a la cita acordada
   if (n.fixed) return { map: n.fixed[0], x: n.fixed[1], y: n.fixed[2], wr: n.fixed[3] };
   const L = n.sched(); let cur = null; for (const e of L) if (hour() >= e[0]) cur = e;
   if (!cur || !cur[1]) return null; return { map: cur[1], x: cur[2], y: cur[3], wr: cur[4] || 0 };

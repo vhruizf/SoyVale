@@ -35,7 +35,7 @@ export function buildWorld(m, env) {
   group.traverse(o => { if (o.userData.bld) blds.push(o); });
   for (const g of blds) { mergeStatic(g); g.userData.box = new THREE.Box3().setFromObject(g); }
   return {
-    group, lamps, anim, neon, glow, blds, update(t, night, dt) {
+    group, lamps, anim, neon, glow, blds, rides: group.userData.rides || {}, update(t, night, dt) {
       for (const a of anim) a(t, dt, night);
       for (const g of glow) g.m.emissiveIntensity = g.day + (g.night - g.day) * night;
     },
@@ -91,7 +91,8 @@ function buildOutdoor(m, group, lamps, anim, neon, glow, lampMat, env) {
   inst(group, new THREE.BoxGeometry(1, 1, 1), mat('#c9c5bd', { r: .9 }), curbs, { cast: false });
   for (const b of m.bld) buildBuilding(b, group, neon, glow, anim, env);
   buildProps(m, group, lamps, anim, glow, lampMat);
-  for (const o of m.objs) buildBig(o, group, anim, glow, lamps);
+  const rides = {}; group.userData.rides = rides;
+  for (const o of m.objs) buildBig(o, group, anim, glow, lamps, rides);
 }
 
 /* ---------- Alrededores: la ciudad continúa más allá de la zona jugable ---------- */
@@ -246,6 +247,10 @@ function buildProps(m, group, lamps, anim, glow, lampMat) {
       case 'statue': add('ped', M(x, .4, z, .6, .8, .6)); add('statue', M(x, 1.25, z, .22, .55, .22)); add('statueh', M(x, 1.95, z, .18, .18, .18)); break;
       case 'umb': add('pole', M(x, .8, z, .03, 1.6, .03)); add('umbtop', M(x, 1.6, z, .9, .3, .9)); break;
       case 'rock': add('rock', M(x, .15, z, .5, .35, .45, h * 6)); break;
+      case 'rockp': add('rock', M(x, .2, z, .62, .45, .55, h * 6)); add('rock', M(x + .3, .1, z + .25, .3, .22, .3, h * 9)); add('moss', M(x - .15, .42, z, .3, .08, .25)); break;
+      case 'kioskb': add('kiosk', M(x, .6, z, .9, 1.2, .8)); add('kroofb', M(x, 1.3, z, 1.15, .15, 1.05)); add('cone', M(x, 1.62, z, .14, .3, .14)); add('scoop', M(x, 1.82, z, .16, .14, .16)); break;
+      case 'cabana': add('cabw', M(x, .95, z, .85, 1.9, .85)); add('kroof', M(x, 1.95, z, 1, .12, 1)); add('cabd', M(x, .85, z + .43, .5, 1.5, .02)); break;
+      case 'boat': add('boath', M(x, -.02, z, .85, .3, 1.6)); add('boats', M(x, .2, z, .88, .06, 1.5)); add('boatm', M(x, .12, z - .85, .2, .3, .18)); break;
       case 'castle': add('sandc', M(x, .2, z, .5, .4, .5)); add('sandc', M(x, .5, z, .3, .3, .3)); break;
       case 'kiosk': case 'tickets': case 'tickets2': add('kiosk', M(x, .6, z, .9, 1.2, .8)); add('kroof', M(x, 1.3, z, 1.1, .15, 1)); break;
       case 'ringtoss': add('kiosk', M(x, .5, z, .9, 1, .8)); add('kroof', M(x, 1.15, z, 1.1, .15, 1)); break;
@@ -266,7 +271,10 @@ function buildProps(m, group, lamps, anim, glow, lampMat) {
     trash: [new THREE.CylinderGeometry(1, .85, 1, 10), mat('#2fb37c', { r: .5 })], signb: [rbox(1, 1, 1, .05), mat('#ffffff', { r: .6 })],
     ped: [new THREE.BoxGeometry(1, 1, 1), mat('#d9d0c4', { r: .8 })], statue: [new THREE.CapsuleGeometry(1, 1.2, 4, 8), mat('#b8a070', { m: .8, r: .35 })], statueh: [new THREE.SphereGeometry(1, 12, 8), mat('#b8a070', { m: .8, r: .35 })],
     umbtop: [new THREE.ConeGeometry(1, 1, 10), mat('#ff7ab8', { r: .8 })], rock: [blobGeo(5, 0), mat('#8f8a86', { r: .9 })], sandc: [new THREE.CylinderGeometry(1, 1, 1, 8), mat('#e8c880', { r: 1 })],
-    kiosk: [rbox(1, 1, 1, .06), mat('#ffffff', { r: .6 })], kroof: [new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ map: stripeTexture('#ff5fa8', '#ffffff'), roughness: .8 })],
+    kiosk: [rbox(1, 1, 1, .06), mat('#ffffff', { r: .6 })], kroofb: [new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ map: stripeTexture('#3fb6ff', '#ffffff'), roughness: .8 })],
+    cone: [new THREE.ConeGeometry(1, 1, 10), mat('#e0a050', { r: .8 })], scoop: [new THREE.SphereGeometry(1, 10, 8), mat('#ffb0cf', { r: .7 })], moss: [new THREE.SphereGeometry(1, 8, 6), mat('#4a7a3a', { r: 1 })],
+    cabw: [new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ map: stripeTexture('#38d39f', '#ffffff'), roughness: .8 })], cabd: [new THREE.BoxGeometry(1, 1, 1), mat('#2a8a6a', { r: .6 })],
+    boath: [rbox(1, 1, 1, .15), mat('#ffffff', { r: .3 })], boats: [new THREE.BoxGeometry(1, 1, 1), mat('#ff5fa8', { r: .4 })], boatm: [rbox(1, 1, 1, .05), mat('#2a2c33', { r: .4 })], kroof: [new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ map: stripeTexture('#ff5fa8', '#ffffff'), roughness: .8 })],
   };
   for (const k in L) {
     if (k === 'leafC' || k === 'scooterg') continue; const d = defs[k]; if (!d) continue;
@@ -286,7 +294,7 @@ function swayInstances(im, anim) {
 }
 
 /* ---------- Elementos gigantes animados ---------- */
-function buildBig(o, group, anim, glow, lamps) {
+function buildBig(o, group, anim, glow, lamps, rides = {}) {
   const G = new THREE.Group(); group.add(G); const cx = o.x + o.w / 2, cz = o.y + o.h / 2;
   if (o.k === 'fountain') {
     cyl(G, 1.4, 1.5, .5, mat('#e6dccd', { r: .7 }), cx, .25, cz, 24);
@@ -311,6 +319,7 @@ function buildBig(o, group, anim, glow, lamps) {
     }
     anim.push(t => { const r = t * .12; hub.rotation.z = r; for (const c of cars) { const a = c.a + r; c.g.position.set(Math.cos(a) * R, Math.sin(a) * R, 0); c.g.rotation.z = -r; } });
     lamps.push({ x: cx, y: R + 1.2, z: cz + .8, c: '#ff7ad0', big: 1 });
+    rides.ferris = { obj: cars[0].g, dy: -1.05, rot: () => 0 }; // asiento: primera cabina
   } else if (o.k === 'coaster') {
     const pts = []; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; pts.push(new THREE.Vector3(cx + Math.cos(a) * 2.8, 1.2 + (Math.sin(a * 2) + 1) * 1.3 + (k === 3 ? 1.2 : 0), cz + Math.sin(a) * 1.8)); }
     const curve = new THREE.CatmullRomCurve3(pts, true);
@@ -318,6 +327,7 @@ function buildBig(o, group, anim, glow, lamps) {
     const rust = new THREE.MeshStandardMaterial({ map: rustTexture(), roughness: .6, metalness: .7 });
     for (let k = 0; k < 16; k++) { const p = curve.getPoint(k / 16); const c = new THREE.Mesh(new THREE.CylinderGeometry(.05, .07, p.y, 6), rust); c.position.set(p.x, p.y / 2, p.z); c.castShadow = true; G.add(c); }
     const train = []; for (let k = 0; k < 3; k++) { const c = new THREE.Mesh(rbox(.45, .3, .6, .1), mat(['#ffc93c', '#3fb6ff', '#38d39f'][k], { r: .3, m: .3 })); c.castShadow = true; G.add(c); train.push(c); }
+    rides.coaster = { obj: train[0], dy: .05, rot: o3 => o3.rotation.y };
     anim.push(t => train.forEach((c, k) => { const u = (t * .08 + k * .02) % 1; const p = curve.getPointAt(u), q = curve.getPointAt((u + .005) % 1); c.position.copy(p).y += .2; c.lookAt(q.x, q.y + .2, q.z); }));
   } else if (o.k === 'carousel') {
     const base = new THREE.Group(); base.position.set(cx, 0, cz); G.add(base);
@@ -327,6 +337,7 @@ function buildBig(o, group, anim, glow, lamps) {
     const horses = []; for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; const hg = new THREE.Group(); const hb = new THREE.Mesh(new THREE.CapsuleGeometry(.14, .35, 4, 8), mat(['#ffffff', '#ffb0cf', '#bfe6ff'][k % 3], { r: .4 })); hb.rotation.z = Math.PI / 2; hb.castShadow = true; hg.add(hb); const hh = new THREE.Mesh(new THREE.SphereGeometry(.12, 10, 8), hb.material); hh.position.set(.25, .2, 0); hg.add(hh); const p = new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, 2.2, 6), mat('#ffd34d', { m: .8, r: .3 })); p.position.y = .2; hg.add(p); hg.position.set(Math.cos(a) * 1.4, .9, Math.sin(a) * 1.4); hg.rotation.y = -a; base.add(hg); horses.push(hg); }
     const bulbM = new THREE.MeshStandardMaterial({ color: '#fff', emissive: '#ffd34d', emissiveIntensity: .2 }); glow.push({ m: bulbM, day: .3, night: 3 });
     for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; const b = new THREE.Mesh(new THREE.SphereGeometry(.07, 6, 5), bulbM); b.position.set(Math.cos(a) * 2.1, 2.15, Math.sin(a) * 2.1); base.add(b); }
+    rides.carousel = { obj: horses[0], dy: .05, rot: () => 0, roof: top };
     anim.push(t => { base.rotation.y = t * .5; horses.forEach((h, k) => h.position.y = .9 + Math.sin(t * 2 + k) * .15); });
     lamps.push({ x: cx, y: 2, z: cz, c: '#ffd34d', big: 1 });
   } else if (o.k === 'busv') {

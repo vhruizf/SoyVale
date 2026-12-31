@@ -5,20 +5,23 @@ import { S, hour, has } from '../core/state.js';
 import { clamp, hash, pick, dist } from '../core/util.js';
 import { MAPS, gi, CAR_OK } from '../world/maps.js';
 import { addActor, removeActor, E } from '../render/engine.js';
-import { makeHuman, makeAnimal, makeCar, makeBike, animate, spinWheels } from '../render/chars.js';
+import { makeHuman, makeAnimal, makeCar, makeBike, makeBoat, animate, spinWheels } from '../render/chars.js';
 import { LOOK, NPCS, npcActive, schedFor, playerLook, crowdLook, pc } from './people.js';
 import { sfx } from '../core/audio.js';
 import { toast } from '../ui/ui.js';
 
 export const W = { map: null, player: null, pv: null, npcs: [], traffic: [], cans: [], markers: [], t: 0, frame: 0 };
-export const SPEED = { walk: 3, run: 4.6, skate: 5.2, bike: 6.5, scooter: 7, car: 10 };
+export const SPEED = { walk: 3, run: 4.6, skate: 5.2, bike: 6.5, scooter: 7, car: 10, boat: 4.2 };
 export const RENT = { unlock: 2, perMin: .25, perTile: .1, fee: 3 };
 export const FUEL = { tank: 30, perTile: .06, price: .9 };
 
 /* ---------- colisiones ---------- */
 export function solid(m, x, y, mode) {
   const i = Math.floor(x), j = Math.floor(y); if (i < 0 || j < 0 || i >= m.w || j >= m.h) return true; // el borde del mapa es el límite de la zona jugable
-  const k = gi(m, i, j); if (m.sol[k]) return true;
+  const k = gi(m, i, j), sv = m.sol[k];
+  if (sv === 2) return !(mode === 'swim' || mode === 'boat');
+  if (sv) return true;
+  if (mode === 'boat') return true; // la lancha solo anda por el agua
   if (mode === 'car') return !CAR_OK.has(m.g[k]);
   return false;
 }
@@ -69,12 +72,13 @@ export function spawnPlayer() {
 export function playerModel(skates) { const P = pc(); if (P.animal) { const o = makeAnimal(P.animal, P.col); o.scale.setScalar(1.35); return o; } return makeHuman(playerLook(), { skates }); }
 export function rebuildPlayer() { const p = W.player; if (!p) return; removeActor(p.o); p.o = playerModel(p.mode === 'skate'); addActor(p.o); setMode(p.mode, true); }
 export function setMode(mode, silent) {
-  if (pc().animal) mode = 'walk';
+  if (pc().animal && mode !== 'boat') mode = 'walk';
   const p = W.player; const prev = p.mode; p.mode = mode; S.veh.mode = mode;
   if (W.pv) { removeActor(W.pv); W.pv = null; }
   if (mode === 'bike') W.pv = makeBike(S.veh.bike?.c || '#ff5fa8');
   else if (mode === 'scooter') W.pv = makeBike('#38d39f', 'scooter');
   else if (mode === 'car') W.pv = makeCar(S.veh.car?.c || '#e2655f');
+  else if (mode === 'boat') W.pv = makeBoat();
   if (W.pv) addActor(W.pv);
   if ((prev === 'skate') !== (mode === 'skate')) { removeActor(p.o); p.o = playerModel(mode === 'skate'); addActor(p.o); }
   p.o.visible = mode !== 'car';
@@ -90,7 +94,10 @@ export function updatePlayer(dt, ax, run) {
   const acc = p.mode === 'walk' ? 14 : p.mode === 'car' ? 5 : 7, tx = ax.x * sp * ax.m, ty = ax.y * sp * ax.m;
   const k = 1 - Math.exp(-acc * dt); p.vx += (tx - p.vx) * k; p.vy += (ty - p.vy) * k;
   const ox = p.x, oy = p.y;
-  const pr = p.mode === 'car' ? .42 : .26, pm = p.mode === 'car' ? 'car' : null;
+  const swimOK = p.mode === 'walk' && !!playerLook().swim; // con traje de baño se puede entrar al mar
+  const inWater = tile === 'water' && p.mode === 'walk'; if (inWater) sp = 1.9;
+  if (p.mode === 'walk' && !swimOK && W.map.beach && ax.m > .5 && W.t - (p.swimT || 0) > 4) { const fy = p.y + ax.y * .6, fx = p.x + ax.x * .6; if (m.g[gi(m, clamp(Math.floor(fx), 0, m.w - 1), clamp(Math.floor(fy), 0, m.h - 1))] === 'water') { p.swimT = W.t; toast('🩱 Ponte traje de baño en una caseta para nadar.'); } }
+  const pr = p.mode === 'car' ? .42 : p.mode === 'boat' ? .4 : .26, pm = p.mode === 'car' ? 'car' : p.mode === 'boat' ? 'boat' : swimOK ? 'swim' : null;
   let hit = moveBody(m, p, p.vx, p.vy, dt, pr, pm);
   if (separate(m, p, pr, bodies(), pm)) hit = true;
   const moved = dist(ox, oy, p.x, p.y); p.speed = moved / Math.max(dt, 1e-4);
@@ -105,9 +112,15 @@ export function updatePlayer(dt, ax, run) {
   S.x = p.x; S.y = p.y; S.dir = p.dir;
   // malla
   const o = p.o; o.position.set(p.x, 0, p.y); o.rotation.y = p.dir;
-  if (W.pv) { W.pv.position.set(p.x, 0, p.y); W.pv.rotation.y = p.dir; spinWheels(W.pv, moved * 4); if (p.mode !== 'car') { o.position.y = p.mode === 'bike' ? .3 : .12; } }
+  if (inWater) o.position.y = -.5 + Math.sin(W.t * 3) * .04; // nadando
+  if (W.pv) { W.pv.position.set(p.x, 0, p.y); W.pv.rotation.y = p.dir; spinWheels(W.pv, moved * 4); if (p.mode !== 'car') { o.position.y = p.mode === 'bike' ? .3 : p.mode === 'boat' ? -.12 : .12; }
+    if (p.mode === 'boat') { const b = Math.sin(W.t * 2.2) * .05; W.pv.position.y = b; o.position.y += b; W.pv.rotation.z = Math.sin(W.t * 1.7) * .05; } }
+  if (W.ride) { // arriba de un juego del parque: el personaje va sentado en la cabina / carro / caballito
+    const r = W.ride; r.obj.getWorldPosition(_rv); o.position.set(_rv.x, _rv.y + r.dy, _rv.z); const q = new THREE.Quaternion(); r.obj.getWorldQuaternion(q); o.quaternion.copy(q); if (r.flat) o.rotation.set(0, o.rotation.y, 0);
+    animate(o, W.t, { speed: 0, mode: 'bike' }); return; }
   animate(o, W.t, { speed: p.speed, mode: p.mode === 'walk' ? (run ? 'run' : 'walk') : p.mode, talk: W.talking === 'player' });
 }
+const _rv = new THREE.Vector3();
 // punto frente al jugador (para interactuar)
 export function front(d = .9) { const p = W.player; return { x: p.x + Math.sin(p.dir) * d, y: p.y + Math.cos(p.dir) * d }; }
 

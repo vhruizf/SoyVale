@@ -30,7 +30,7 @@ function bone(parent, x, y, z) { const b = new THREE.Object3D(); b.position.set(
 export function makeHuman(L, opts = {}) {
   const root = new THREE.Group(); const kid = L.kid ? .82 : 1; const S = (opts.scale || 1) * kid;
   const body = bone(root, 0, 0, 0); body.scale.setScalar(S);
-  const skin = mat(L.skin || '#f5c9a6', { r: .55 }), hairM = mat(L.hair || '#4a3020', { r: .5 }), shirtM = mat(L.shirt || '#58a0e0', { r: .8 }), pantsM = mat(L.pants || '#384068', { r: .85 });
+  const skin = mat(L.skin || '#f5c9a6', { r: .55 }), hairM = mat(L.hair || '#4a3020', { r: .5 }), shirtM = L.swim === 'trunks' ? skin : mat(L.shirt || '#58a0e0', { r: .8 }), pantsM = mat(L.pants || '#384068', { r: .85 });
   const shoeM = mat(L.shoes || '#f4f4f4', { r: .5 });
   const tall = L.tall || 1, wide = L.wide || 1; // estatura y contextura: cada personaje con su silueta
   const hips = bone(body, 0, .42 * tall, 0);
@@ -38,7 +38,7 @@ export function makeHuman(L, opts = {}) {
   const legs = [];
   for (const s of [-1, 1]) {
     const lg = bone(hips, s * .075 * wide, 0, 0); lg.scale.y = tall;
-    mesh(G.cap, L.socks && L.skirt ? mat(L.socks) : (L.skirt ? skin : pantsM), .06, .12, .06, 0, -.17, 0, lg);
+    mesh(G.cap, L.swim ? skin : L.socks && L.skirt ? mat(L.socks) : (L.skirt ? skin : pantsM), .06, .12, .06, 0, -.17, 0, lg);
     if (L.skirt && L.socks) mesh(G.cap, mat(L.socks), .062, .06, .062, 0, -.28, 0, lg);
     const foot = L.sandals ? (mesh(G.sph, skin, .06, .04, .09, 0, -.37, .03, lg), mesh(G.box, shoeM, .11, .02, .19, 0, -.41, .03, lg), mesh(G.box, shoeM, .1, .02, .02, 0, -.38, .06, lg)) : mesh(G.sph, shoeM, .07, .05, .1, 0, -.38, .03, lg);
     if (opts.skates) { mesh(G.box, mat('#ff5fa8'), .09, .03, .2, 0, -.42, .03, lg); for (const z of [-.06, .1]) mesh(G.cyl, mat('#ffffff'), .03, .03, .03, 0, -.45, z, lg).rotation.z = Math.PI / 2; }
@@ -64,7 +64,7 @@ export function makeHuman(L, opts = {}) {
   for (const s of [-1, 1]) {
     const sh = bone(torso, s * .17 * wide, .3, 0);
     if (L.ruffle) mesh(G.sph, L.jacket ? mat(L.jacket) : shirtM, .075, .03, .07, s * .01, .03, 0, sh).rotation.z = -s * .4;
-    mesh(G.cap, L.arms ? mat(L.arms, { r: .9 }) : (L.jacket ? mat(L.jacket) : shirtM), .05, .1, .05, 0, -.08, 0, sh);
+    mesh(G.cap, L.swim ? skin : L.arms ? mat(L.arms, { r: .9 }) : (L.jacket ? mat(L.jacket) : shirtM), .05, .1, .05, 0, -.08, 0, sh);
     const fore = bone(sh, 0, -.18, 0);
     mesh(G.cap, L.arms ? mat(L.arms, { r: .9 }) : skin, .042, .07, .042, 0, -.05, 0, fore);
     mesh(G.sph, skin, .045, .045, .045, 0, -.13, 0, fore);
@@ -253,6 +253,15 @@ export function makeCar(col, kind = 'car') {
   g.traverse(o => { if (o.isMesh && o.scale.x < .05 && o.scale.z < .05) o.castShadow = false; });
   mergeChildren(g); for (const w of wheels) mergeChildren(w);
   g.userData.wheels = wheels; g.userData.len = L; return g;
+}
+export function makeBoat() { // lancha a motor
+  const g = new THREE.Group(); const hull = mat('#ffffff', { r: .3, m: .1, env: 1.2 }), stripe = mat('#3fb6ff', { r: .3 }), wood = mat('#b9773f', { r: .8 });
+  const h = mesh(rbox(.9, .3, 1.7, .14), hull, 1, 1, 1, 0, .02, 0, g); void h;
+  mesh(G.cone, hull, .45, .5, .3, 0, .16, .95, g).rotation.x = Math.PI / 2;
+  mesh(G.box, stripe, .93, .07, 1.6, 0, .24, 0, g); mesh(G.box, wood, .7, .05, .3, 0, .3, -.15, g); mesh(G.box, wood, .7, .05, .25, 0, .3, .45, g);
+  mesh(G.box, mat('#cfeaff', { r: .05, m: .4 }), .6, .25, .03, 0, .45, .55, g).rotation.x = -.4;
+  mesh(rbox(.22, .35, .2, .05), mat('#2a2c33', { r: .4 }), 1, 1, 1, 0, .15, -.92, g); mesh(G.cyl, mat('#2a2c33'), .03, .3, .03, 0, -.05, -.95, g);
+  g.userData.wheels = []; return g;
 }
 export function makeBike(col = '#ff5fa8', kind = 'bike') {
   const g = new THREE.Group(); const fr = mat(col, { r: .3, m: .5 }), tire = mat('#1a1a1e', { r: .9 }), metal = mat('#c9ccd2', { r: .3, m: .9 });

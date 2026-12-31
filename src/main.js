@@ -1,4 +1,5 @@
 // Arranque: pantallas de inicio → partida → bucle de juego a 60 FPS.
+import { NET, host, join } from './game/net.js';
 import { $, clamp } from './core/util.js';
 import { S, setS, DEF, loadSlot, writeSave, nightLevel, currentProfile } from './core/state.js';
 import { audioInit, suspendAudio, playMusic, setVolume } from './core/audio.js';
@@ -6,7 +7,7 @@ import { buildAll, MAPS } from './world/maps.js';
 import { initEngine, setWorld, frame, E } from './render/engine.js';
 import { setPortraitResolver, setNameColor, renderPortrait, H, toast } from './ui/ui.js';
 import { loginScreen, slotScreen, charScreen, hideScreens } from './ui/screens.js';
-import { setupTouch, setPressHandler, axis, IN, applyCtl } from './game/input.js';
+import { setupTouch, setPressHandler, axis, IN, applyCtl, setupView, viewTick, VIEW } from './game/input.js';
 import { W, updatePlayer, updateNPCs, updateTraffic } from './game/sim.js';
 import { G, enterMap, interact, pressB, phoneMenu, gameTick, hud, chapterCard, applyQuality, talkTo } from './game/game.js';
 import { PCS, pc, NPCS, LOOK, COLORS, playerLook } from './game/people.js';
@@ -20,7 +21,7 @@ await nextFrame(); ltx('Construyendo las calles…');
 buildAll();
 await nextFrame(); ltx('Encendiendo las luces…');
 initEngine($('gl'));
-setupTouch(); applyCtl(); addEventListener('resize', () => applyCtl());
+setupTouch(); setupView($('gl')); applyCtl(); addEventListener('resize', () => applyCtl());
 setPortraitResolver(name => {
   if (name === pc().name || name === pc().short) return pc().animal ? { animal: pc().animal, col: pc().col, right: 1 } : { look: playerLook(), right: 1 };
   const n = NPCS.find(q => q.name === name); if (n) return n.animal ? { animal: n.animal, col: n.col } : { look: LOOK[n.look] };
@@ -40,8 +41,10 @@ let last = performance.now() / 1000; const title = { x: 30, z: 30 };
 function loop(now) {
   const t = now / 1000, dt = Math.min(.05, t - last); last = t;
   if (inGame && W.player) {
-    const free = !G.busy && !H.length; updatePlayer(dt, free ? axis() : { x: 0, y: 0, m: 0 }, IN.run); updateNPCs(dt); updateTraffic(dt); gameTick(dt);
-    frame(dt, t, { x: W.player.x, z: W.player.y }, (S.min / 60) % 24, nightLevel(), {});
+    const free = !G.busy && !H.length, ax = free ? axis() : { x: 0, y: 0, m: 0 }; updatePlayer(dt, ax, IN.run); updateNPCs(dt); updateTraffic(dt); gameTick(dt);
+    viewTick(dt, ax.m > .2 || W.player.mode === 'car'); E.userZoom = VIEW.zoom; E.pan = VIEW.pan;
+    const fo = W.ride ? { x: W.player.o.position.x, z: W.player.o.position.z - W.player.o.position.y * .75 } : { x: W.player.x, z: W.player.y }; // en la noria la cámara sube con el personaje
+    frame(dt, t, fo, (S.min / 60) % 24, nightLevel(), {});
   } else if (E.world) {
     title.x = 44 + Math.sin(t * .05) * 22; title.z = 32 + Math.cos(t * .04) * 14; updateTraffic(dt); W.t += dt; W.frame++;
     frame(dt, t, title, 17.6, 0, { snap: 1 });
@@ -77,5 +80,5 @@ await boot0();
 }
 function hideLoader() { const l = $('loader'); if (!l || l.classList.contains('out')) return; l.classList.add('out'); setTimeout(() => l.remove(), 700); }
 init();
-window.__game = { S: () => S, W, G, MAPS, enterMap, interact, pressB, phoneMenu, talkTo, E };
+window.__game = { S: () => S, W, G, MAPS, enterMap, interact, pressB, phoneMenu, talkTo, E, NET, netHost: host, netJoin: join };
 void clamp; void playMusic;

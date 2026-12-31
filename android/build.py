@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Arma el APK de Valentina Sobre Ruedas sin el Android SDK.
+"""Arma el APK de Soy Vale (antes Valentina Sobre Ruedas) sin el Android SDK.
 
 Usa las piezas ya compiladas de android/prebuilt (manifiesto binario, classes.dex,
 resources.arsc), mete el juego de game/ como assets, ajusta la versión y firma con
@@ -17,6 +17,10 @@ name = sys.argv[2] if len(sys.argv) > 2 else '3.0'
 assert len(name) == 3, 'versionName debe tener 3 caracteres (ej. 2.0)'
 
 man = bytearray(open(os.path.join(A, 'prebuilt/AndroidManifest.xml'), 'rb').read())
+# nombre visible de la app: "Valentina" -> "Soy Vale" (misma cantidad de bytes; el paquete no cambia, así actualiza sin perder partidas)
+_old = 'Valentina'.encode('utf-16-le'); _i = man.find(b'\x09\x00' + _old)
+if _i >= 0:
+    _new = 'Soy Vale'.encode('utf-16-le'); man[_i:_i + 2 + len(_old)] = b'\x08\x00' + _new + b'\x00\x00'
 # versionCode: valor entero tipado en el offset 1216 (ver README)
 sz, _, t, _v = struct.unpack('<HBBI', man[1216:1224])
 assert sz == 8 and t == 0x10
@@ -28,7 +32,7 @@ man[i:i + 6] = name.encode('utf-16-le')
 
 out_dir = os.path.join(ROOT, 'dist')
 os.makedirs(out_dir, exist_ok=True)
-apk = os.path.join(out_dir, 'Valentina_Sobre_Ruedas.apk')
+apk = os.path.join(out_dir, 'Soy_Vale.apk')
 if os.path.exists(apk):
     os.remove(apk)
 with zipfile.ZipFile(apk, 'w', zipfile.ZIP_DEFLATED) as z:

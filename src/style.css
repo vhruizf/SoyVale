@@ -157,8 +157,6 @@ body.ctl-edit #stick,body.ctl-edit .gb{outline:3px dashed #ffd34d;outline-offset
 /* ---- pantalla de carga animada (solo transform/opacity: sigue girando aunque el juego esté ocupado) ---- */
 #loader{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4em;background:linear-gradient(160deg,#ffb3d9,#b89cff 55%,#7fd0ff);color:#fff;transition:opacity .6s}
 #loader.out{opacity:0;pointer-events:none}
-#loader b{font-size:3em;font-weight:700;text-shadow:0 .08em 0 #e0488f,0 .2em .5em #7a4fd066}
-#loader small{letter-spacing:.5em;font-weight:600;color:#5a34b0;margin-bottom:.8em}
 .lwheels{display:flex;gap:1.4em;margin-bottom:.6em}
 .lwheels i{width:3em;height:3em;border-radius:50%;background:radial-gradient(circle,#fff 18%,#ff5fa8 20% 34%,#fff 36% 44%,#ff8fc4 46%);border:.25em solid #fff;animation:lspin 1s linear infinite;will-change:transform;box-shadow:0 .3em .8em #7a4fd055}
 .lwheels i::after{content:'';display:block;width:.5em;height:1.2em;background:#fff;margin:.2em auto 0;border-radius:.3em}
@@ -172,3 +170,23 @@ body.ctl-edit #stick,body.ctl-edit .gb{outline:3px dashed #ffd34d;outline-offset
 #stick,.gb{opacity:.72;transition:opacity .2s}
 #stick:active,.gb.dn{opacity:1}
 body.ui-open:not(.ctl-edit) #stick,body.ui-open:not(.ctl-edit) .gb{opacity:0!important;pointer-events:none}
+
+/* arcade: los controles vuelven a verse mientras juegas en una máquina */
+body.ui-open.arcade #stick,body.ui-open.arcade .gb{opacity:.6!important;pointer-events:auto}
+body.arcade #c2{z-index:25}
+
+/* selección de personaje: 10 personajes en una fila deslizable */
+.chsel .chars{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding:.5em .2em;gap:.5em;scrollbar-width:none}
+.chsel .chars .c{flex:0 0 min(8.2em,22vw);scroll-snap-align:center}
+
+/* ---- Logo "Soy Vale · Luna Edition" ---- */
+.logo.sv{align-items:center;position:relative}
+.logo.sv b{position:relative;font-size:3em;font-weight:700;letter-spacing:.01em;line-height:1.05;
+  background:linear-gradient(180deg,#ffd1ec 0%,#ff5fa8 45%,#b04fe0 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+  -webkit-text-stroke:.045em #fff;paint-order:stroke fill;filter:drop-shadow(0 .06em 0 #7a4fd0) drop-shadow(0 .14em .25em #7a4fd055);transform:rotate(-3deg)}
+.logo.sv b i{font-style:normal;position:absolute;top:-.28em;right:-.55em;font-size:.6em;-webkit-text-stroke:0;color:#ffd34d;background:none;filter:drop-shadow(0 0 .25em #ffe9a0);animation:svmoon 3s ease-in-out infinite}
+.logo.sv span{margin-top:.4em;font-size:.85em;font-weight:500;letter-spacing:.35em;text-transform:uppercase;color:#7a4fd0;font-style:italic}
+.logo.sv span::before,.logo.sv span::after{content:'✦';margin:0 .5em;color:#ffb3d9;font-style:normal}
+.logo.sv.big b{font-size:4.4em}.logo.sv.big span{color:#fff;text-shadow:0 .1em .3em #5a34b077}
+#loader>.logo.sv{margin-bottom:.6em}
+@keyframes svmoon{0%,100%{transform:rotate(-12deg) scale(1)}50%{transform:rotate(10deg) scale(1.12)}}

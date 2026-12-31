@@ -35,9 +35,19 @@ export function drawPortrait(x, L, mouth, blink, t, bg) {
   if (st === 'braids') { for (const s of [-1, 1]) { for (let i = 0; i < 6; i++) ell(x, 128 + s * 66, 150 + i * 20, 15 - i, 13, i % 2 ? hr : hrd); ell(x, 128 + s * 66, 172, 10, 5, L.ribbon || '#fff'); ell(x, 128 + s * 66, 212, 10, 5, L.ribbon || '#fff'); } }
   if (st === 'pony') ell(x, 196, 120, 22, 50, hrd, .3);
   if (st === 'bun') ell(x, 128, 40, 30, 26, hr);
+  if (st === 'afro') ell(x, 128, 92, 100, 88, hr);
+  if (st === 'curtain' || st === 'bob') rr(x, 56, 74, 144, st === 'bob' ? 104 : 118, 50, hrd);
+  if (st === 'lowpony') ell(x, 186, 206, 16, 40, hrd, -.25);
+  if (st === 'pigtails') for (const s of [-1, 1]) { ell(x, 128 + s * 84, 100, 22, 40, hrd, s * .5); ell(x, 128 + s * 70, 74, 9, 9, L.ribbon || '#ff5fa8'); }
   // cuerpo
   rr(x, 46, 196, 164, 120, 60, sh); rr(x, 46, 196, 164, 18, 9, shade(sh, .12));
   if (L.hood) { rr(x, 60, 186, 136, 30, 15, shade(sh, -.1)); x.fillStyle = '#fff'; x.fillRect(110, 214, 4, 30); x.fillRect(142, 214, 4, 30); }
+  if (L.ruffle) for (const s of [-1, 1]) ell(x, 128 + s * 76, 206, 26, 14, shade(sh, .1), s * .3);
+  if (L.stripe) { x.fillStyle = L.stripe; x.fillRect(46, 232, 164, 12); }
+  if (L.bag) { x.fillStyle = L.bag; x.fillRect(74, 196, 14, 70); x.fillRect(168, 196, 14, 70); }
+  if (L.scarf) { rr(x, 82, 186, 92, 26, 13, L.scarf); rr(x, 136, 200, 20, 50, 8, shade(L.scarf, -.1)); }
+  if (L.bow) { x.fillStyle = L.bow; x.beginPath(); x.moveTo(128, 204); x.lineTo(108, 194); x.lineTo(108, 214); x.fill(); x.beginPath(); x.moveTo(128, 204); x.lineTo(148, 194); x.lineTo(148, 214); x.fill(); }
+  if (L.moon) { x.strokeStyle = '#d4a640'; x.lineWidth = 2; x.beginPath(); x.moveTo(106, 196); x.quadraticCurveTo(128, 244, 150, 196); x.stroke(); x.fillStyle = L.moon; x.beginPath(); x.arc(128, 232, 9, 0, Math.PI * 2); x.fill(); x.fillStyle = sh; x.beginPath(); x.arc(133, 229, 8, 0, Math.PI * 2); x.fill(); }
   if (L.print) { ell(x, 112, 240, 16, 12, '#ff5fa8'); ell(x, 144, 240, 16, 12, '#ff5fa8'); ell(x, 104, 252, 5, 5, '#5fc8ff'); ell(x, 152, 252, 5, 5, '#5fc8ff'); }
   rr(x, 110, 170, 36, 36, 14, skd);
   // cabeza
@@ -50,9 +60,11 @@ export function drawPortrait(x, L, mouth, blink, t, bg) {
     x.strokeStyle = hrd; x.lineWidth = 5; x.lineCap = 'round'; x.beginPath(); x.moveTo(ex - 12, ey - 26 + (s > 0 ? 0 : 0)); x.quadraticCurveTo(ex, ey - 32, ex + 12, ey - 26); x.stroke();
   }
   ell(x, 88, 148, 12, 7, '#ff9db0aa'); ell(x, 168, 148, 12, 7, '#ff9db0aa');
+  if (L.freckles) for (const s of [-1, 1]) for (const [a, b] of [[34, 140], [44, 146], [38, 152], [50, 138], [28, 148]]) ell(x, 128 + s * a, b, 2.2, 2.2, shade(sk, -.3));
   x.strokeStyle = skd; x.lineWidth = 3; x.beginPath(); x.moveTo(128, 136); x.quadraticCurveTo(124, 146, 130, 148); x.stroke();
   // boca
   if (L.beard) { x.fillStyle = L.beard; x.beginPath(); x.ellipse(128, 160, 50, 34, 0, 0, Math.PI); x.fill(); rr(x, 100, 150, 56, 12, 6, L.beard); }
+  if (L.stache) { x.fillStyle = L.stache; x.beginPath(); x.ellipse(116, 152, 14, 6, .2, 0, Math.PI * 2); x.ellipse(140, 152, 14, 6, -.2, 0, Math.PI * 2); x.fill(); }
   const my = 162;
   if (mouth === 0) { x.strokeStyle = '#a3384f'; x.lineWidth = 4; x.beginPath(); x.arc(128, my - 8, 12, .35, Math.PI - .35); x.stroke(); }
   else { const h = mouth === 1 ? 8 : 14; ell(x, 128, my, 12, h, '#7a1f33'); ell(x, 128, my + h * .45, 8, h * .4, '#ff7a90'); x.fillStyle = '#fff'; x.fillRect(119, my - h + 1, 18, 4); }
@@ -60,8 +72,19 @@ export function drawPortrait(x, L, mouth, blink, t, bg) {
   x.fillStyle = hr;
   if (st === 'short' || st === 'cap') { x.beginPath(); x.ellipse(128, 82, 68, 42, 0, Math.PI, 0); x.fill(); ell(x, 70, 100, 14, 26, hr); ell(x, 186, 100, 14, 26, hr); }
   else if (st === 'curly') { for (let i = 0; i < 9; i++) ell(x, 70 + i * 14.5, 70 + Math.sin(i) * 6, 18, 18, i % 2 ? hr : hrl); ell(x, 64, 120, 14, 36, hr); ell(x, 192, 120, 14, 36, hr); }
+  else if (st === 'afro') { x.beginPath(); x.ellipse(128, 80, 74, 40, 0, Math.PI, 0); x.fill(); }
+  else if (st === 'bald') { ell(x, 66, 110, 10, 20, hr); ell(x, 190, 110, 10, 20, hr); ell(x, 108, 72, 14, 8, '#ffffff55', -.4); }
+  else if (st === 'buzz') { x.globalAlpha = .85; x.beginPath(); x.ellipse(128, 86, 66, 36, 0, Math.PI, 0); x.fill(); x.globalAlpha = 1; }
+  else if (st === 'mohawk') { x.fillStyle = shade(hr, -.3); x.beginPath(); x.ellipse(128, 86, 66, 34, 0, Math.PI, 0); x.fill(); x.fillStyle = hr; for (let i = 0; i < 5; i++) { x.beginPath(); x.moveTo(110 + i * 4, 70); x.lineTo(128, 14 + Math.abs(i - 2) * 8); x.lineTo(146 - i * 4, 70); x.fill(); } }
+  else if (st === 'spiky') { x.beginPath(); x.ellipse(128, 86, 70, 40, 0, Math.PI, 0); x.fill(); for (let i = 0; i < 7; i++) { const a = Math.PI + i / 6 * Math.PI; x.beginPath(); x.moveTo(128 + Math.cos(a) * 52, 80 + Math.sin(a) * 30); x.lineTo(128 + Math.cos(a) * 84, 76 + Math.sin(a) * 64); x.lineTo(128 + Math.cos(a + .35) * 52, 80 + Math.sin(a + .35) * 30); x.fill(); } }
+  else if (st === 'lowpony') { x.beginPath(); x.ellipse(128, 92, 70, 44, 0, Math.PI, 0); x.fill(); ell(x, 64, 112, 11, 28, hr); ell(x, 192, 112, 11, 28, hr); x.strokeStyle = shade(sk, -.05); x.lineWidth = 3; x.beginPath(); x.moveTo(128, 50); x.lineTo(128, 70); x.stroke(); x.strokeStyle = hrl; x.lineWidth = 3; for (const s of [-1, 1]) { x.beginPath(); x.moveTo(128 + s * 6, 54); x.quadraticCurveTo(128 + s * 50, 58, 128 + s * 62, 92); x.stroke(); } }
+  else if (st === 'curtain') { x.beginPath(); x.ellipse(128, 86, 74, 46, 0, Math.PI, 0); x.fill(); for (const s of [-1, 1]) { x.beginPath(); x.moveTo(128 + s * 4, 52); x.quadraticCurveTo(128 + s * 30, 66, 128 + s * 52, 112); x.lineTo(128 + s * 74, 120); x.lineTo(128 + s * 72, 70); x.fill(); ell(x, 128 + s * 66, 144, 16, 46, hr); } }
+  else if (st === 'bob') { x.beginPath(); x.ellipse(128, 86, 72, 46, 0, Math.PI, 0); x.fill(); x.fillRect(58, 80, 140, 18); ell(x, 64, 138, 14, 40, hr); ell(x, 192, 138, 14, 40, hr); }
   else { x.beginPath(); x.ellipse(128, 86, 70, 46, 0, Math.PI, 0); x.fill(); x.beginPath(); x.moveTo(62, 90); x.quadraticCurveTo(100, 118, 128, 80); x.quadraticCurveTo(160, 116, 196, 92); x.lineTo(196, 80); x.lineTo(62, 80); x.fill(); ell(x, 64, 130, 13, 44, hr); ell(x, 192, 130, 13, 44, hr); }
-  x.strokeStyle = hrl; x.lineWidth = 5; x.beginPath(); x.arc(110, 80, 34, 3.6, 4.5); x.stroke();
+  if (st !== 'bald' && st !== 'lowpony') { x.strokeStyle = hrl; x.lineWidth = 5; x.beginPath(); x.arc(110, 80, 34, 3.6, 4.5); x.stroke(); }
+  if (L.band) { x.strokeStyle = L.band; x.lineWidth = 9; x.beginPath(); x.ellipse(128, 96, 68, 44, 0, Math.PI + .25, -.25); x.stroke(); }
+  if (L.beanie) { x.fillStyle = L.beanie; x.beginPath(); x.ellipse(128, 80, 72, 46, 0, Math.PI, 0); x.fill(); rr(x, 56, 72, 144, 18, 8, shade(L.beanie, -.15)); ell(x, 128, 30, 13, 13, '#fff'); }
+  if (L.phones) { x.strokeStyle = L.phones; x.lineWidth = 9; x.beginPath(); x.ellipse(128, 110, 72, 76, 0, Math.PI + .2, -.2); x.stroke(); ell(x, 60, 124, 13, 20, L.phones); ell(x, 196, 124, 13, 20, L.phones); }
   if (st === 'braids') { ell(x, 128, 60, 6, 6, L.ribbon || '#fff'); }
   if (L.cap || st === 'cap') { const c = L.cap || '#e04848'; x.fillStyle = c; x.beginPath(); x.ellipse(128, 70, 70, 40, 0, Math.PI, 0); x.fill(); rr(x, 58, 66, 140, 14, 7, shade(c, -.15)); ell(x, 128, 34, 7, 5, shade(c, .2)); }
   if (L.glasses) { x.strokeStyle = '#3c3c5a'; x.lineWidth = 5; for (const s of [-1, 1]) { x.beginPath(); x.roundRect(128 + s * 26 - 20, 106, 40, 34, 10); x.stroke(); } x.beginPath(); x.moveTo(122, 118); x.lineTo(134, 118); x.stroke(); }
@@ -69,7 +92,7 @@ export function drawPortrait(x, L, mouth, blink, t, bg) {
   if (L.hero) { x.fillStyle = '#bff3ff'; for (const [a, b] of [[94, 140], [166, 136]]) { x.beginPath(); x.moveTo(a, b - 6); x.lineTo(a + 3, b); x.lineTo(a, b + 6); x.lineTo(a - 3, b); x.fill(); } }
   x.restore();
 }
-function drawAnimalPortrait(x, kind, col, mouth, blink, t, bg) {
+export function drawAnimalPortrait(x, kind, col, mouth, blink, t, bg) {
   const W = 256; x.clearRect(0, 0, W, W); const g = x.createRadialGradient(128, 110, 20, 128, 128, 128); g.addColorStop(0, shade(bg, .65)); g.addColorStop(1, shade(bg, .2));
   x.fillStyle = g; x.beginPath(); x.arc(128, 128, 124, 0, Math.PI * 2); x.fill(); x.save(); x.translate(0, Math.sin(t / 400) * 2);
   const tab = col === 'tabby', tux = col === 'tux'; const c = tab ? '#a08462' : tux ? '#2c2832' : col || (kind === 'dog' ? '#c98a52' : '#f0a050');
@@ -117,7 +140,9 @@ export function choose(items, o = {}) {
     else { bx.style.right = '3%'; bx.style.bottom = $('dlg').hidden ? '5%' : 'calc(3% + 9.5em)'; }
     if (o.title) el('div', 't', bx).textContent = o.title;
     let sel = clamp(o.sel || 0, 0, items.length - 1);
-    const rows = items.map((it, i) => { const r = el('div', 'it', bx); r.append(it.label); if (it.sub) el('span', 'sub', r).textContent = it.sub; if (it.dis) r.classList.add('dis'); r.onclick = e => { e.stopPropagation(); sel = i; render(); pk(); }; return r; });
+    // el mismo toque que abrió el menú (al soltar el dedo) no debe elegir una opción: se ignoran toques del primer instante
+    const t0 = performance.now(); let armed = false; const arm = () => { armed = true; }; bx.addEventListener('pointerdown', arm, true);
+    const rows = items.map((it, i) => { const r = el('div', 'it', bx); r.append(it.label); if (it.sub) el('span', 'sub', r).textContent = it.sub; if (it.dis) r.classList.add('dis'); r.onclick = e => { e.stopPropagation(); if (!armed || performance.now() - t0 < 250) return; sel = i; render(); pk(); }; return r; });
     const render = () => { rows.forEach((r, i) => r.classList.toggle('sel', i === sel)); rows[sel] && rows[sel].scrollIntoView({ block: 'nearest' }); };
     const done = v => { popH(h); bx.remove(); res(v); };
     const pk = () => { sfx('sel'); done(sel); };
@@ -131,7 +156,8 @@ export function panel(html, onBuild) {
     const p = el('div', 'box panel', app()); p.innerHTML = '<span class="x">✕ Cerrar</span>' + html;
     const done = () => { popH(h); p.remove(); res(); };
     const h = b => { if (b === 'b' || b === 'a' || b === 'start') done(); else if (b === 'up') p.scrollTop -= 40; else if (b === 'down') p.scrollTop += 40; };
-    p.querySelector('.x').onclick = done; pushH(h); if (onBuild) onBuild(p, done);
+    const t0 = performance.now(); let armed = false; p.addEventListener('pointerdown', () => { armed = true; }, true);
+    p.querySelector('.x').onclick = () => { if (armed && performance.now() - t0 > 250) done(); }; pushH(h); if (onBuild) onBuild(p, done);
   });
 }
 export function toast(msg) { const t = el('div', 'box toast', $('toasts')); t.textContent = msg; setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 450); }, 2600); }

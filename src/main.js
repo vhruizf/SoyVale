@@ -22,9 +22,9 @@ await nextFrame(); ltx('Encendiendo las luces…');
 initEngine($('gl'));
 setupTouch(); applyCtl(); addEventListener('resize', () => applyCtl());
 setPortraitResolver(name => {
-  if (name === pc().name || name === pc().short) return { look: playerLook(), right: 1 };
+  if (name === pc().name || name === pc().short) return pc().animal ? { animal: pc().animal, col: pc().col, right: 1 } : { look: playerLook(), right: 1 };
   const n = NPCS.find(q => q.name === name); if (n) return n.animal ? { animal: n.animal, col: n.col } : { look: LOOK[n.look] };
-  if (G.pedLooks[name]) return { look: LOOK[G.pedLooks[name]] };
+  if (G.pedLooks[name]) return { look: G.pedLooks[name] };
   if (name === 'Merlina') return { animal: 'cat', col: 'tux' }; if (name === 'Mishi') return { animal: 'cat', col: '#f0a050' };
   return null;
 });

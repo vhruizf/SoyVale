@@ -6,7 +6,7 @@ import { clamp, hash, pick, dist } from '../core/util.js';
 import { MAPS, gi, CAR_OK } from '../world/maps.js';
 import { addActor, removeActor, E } from '../render/engine.js';
 import { makeHuman, makeAnimal, makeCar, makeBike, animate, spinWheels } from '../render/chars.js';
-import { LOOK, NPCS, npcActive, schedFor, playerLook } from './people.js';
+import { LOOK, NPCS, npcActive, schedFor, playerLook, crowdLook, pc } from './people.js';
 import { sfx } from '../core/audio.js';
 import { toast } from '../ui/ui.js';
 
@@ -58,22 +58,25 @@ const overlaps = (x, y, r, list) => list.some(o => Math.hypot(x - o.x, y - o.y) 
 export function spawnPlayer() {
   if (W.player) removeActor(W.player.o);
   if (W.pv) { removeActor(W.pv); W.pv = null; }
-  const o = makeHuman(playerLook(), { skates: S.veh.mode === 'skate' }); addActor(o);
+  const o = playerModel(S.veh.mode === 'skate'); addActor(o);
   W.player = { o, x: S.x, y: S.y, dir: S.dir || 0, vx: 0, vy: 0, speed: 0, mode: S.veh.mode || 'walk' };
   // si el punto de aparición quedó dentro de algo sólido, buscar el lugar libre más cercano
   const P0 = W.player, rr = .27; if (collide(W.map, P0.x, P0.y, rr)) { outer: for (let rad = .5; rad < 6; rad += .5) for (let a = 0; a < 16; a++) { const x = P0.x + Math.cos(a / 16 * Math.PI * 2) * rad, y = P0.y + Math.sin(a / 16 * Math.PI * 2) * rad; if (!collide(W.map, x, y, rr)) { P0.x = x; P0.y = y; S.x = x; S.y = y; break outer; } } }
   if (!W.map.outdoor && W.player.mode !== 'walk' && W.player.mode !== 'skate') W.player.mode = 'walk';
   setMode(W.player.mode, true);
 }
-export function rebuildPlayer() { const p = W.player; if (!p) return; removeActor(p.o); p.o = makeHuman(playerLook(), { skates: p.mode === 'skate' }); addActor(p.o); setMode(p.mode, true); }
+// modelo del jugador: persona o gato (los gatos se ven un poco más grandes para distinguirlos)
+export function playerModel(skates) { const P = pc(); if (P.animal) { const o = makeAnimal(P.animal, P.col); o.scale.setScalar(1.35); return o; } return makeHuman(playerLook(), { skates }); }
+export function rebuildPlayer() { const p = W.player; if (!p) return; removeActor(p.o); p.o = playerModel(p.mode === 'skate'); addActor(p.o); setMode(p.mode, true); }
 export function setMode(mode, silent) {
+  if (pc().animal) mode = 'walk';
   const p = W.player; const prev = p.mode; p.mode = mode; S.veh.mode = mode;
   if (W.pv) { removeActor(W.pv); W.pv = null; }
   if (mode === 'bike') W.pv = makeBike(S.veh.bike?.c || '#ff5fa8');
   else if (mode === 'scooter') W.pv = makeBike('#38d39f', 'scooter');
   else if (mode === 'car') W.pv = makeCar(S.veh.car?.c || '#e2655f');
   if (W.pv) addActor(W.pv);
-  if ((prev === 'skate') !== (mode === 'skate')) { removeActor(p.o); p.o = makeHuman(playerLook(), { skates: mode === 'skate' }); addActor(p.o); }
+  if ((prev === 'skate') !== (mode === 'skate')) { removeActor(p.o); p.o = playerModel(mode === 'skate'); addActor(p.o); }
   p.o.visible = mode !== 'car';
   if (!silent) sfx(mode === 'car' ? 'engine' : mode === 'walk' ? 'blip' : 'skate');
 }
@@ -153,8 +156,8 @@ export function spawnTraffic() {
   let id = 0;
   const len = l => l.axis === 'x' ? m.w : m.h;
   for (let i = 0; i < nCar; i++) { const l = cars[i % cars.length]; const kind = i % 7 === 3 ? 'van' : i === 5 ? 'bus' : 'car'; const o = makeCar(CAR_COLS[i % CAR_COLS.length], kind); addActor(o); W.traffic.push({ id: id++, kind: 'car', o, lane: l, s: hash(i, 3) * len(l), v: 0, max: kind === 'bus' ? 3.6 : 4.2 + hash(i, 5) * 1.6, len: o.userData.len, wait: 0 }); }
-  for (let i = 0; i < nBike; i++) { const l = bikes[i % bikes.length]; const t = ['bike', 'scooter', 'skate', 'bike', 'delivery'][i % 5]; const look = LOOK[PEOPLE[i * 3 % PEOPLE.length]]; const rider = makeHuman(look, { skates: t === 'skate' }); addActor(rider); let o = rider; if (t !== 'skate') { o = makeBike(CAR_COLS[(i + 2) % CAR_COLS.length], t === 'scooter' ? 'scooter' : t === 'delivery' ? 'delivery' : 'bike'); addActor(o); } W.traffic.push({ id: id++, kind: t, o, rider, lane: l, s: hash(i, 7) * len(l), v: 0, max: t === 'skate' ? 2.6 : 3.2 + hash(i, 9), len: .8, wait: 0, ph: i }); }
-  for (let i = 0; i < nPed; i++) { const l = sidewalk(m, i); if (!l) break; const lk = PEOPLE[(i * 5 + 2) % PEOPLE.length]; const o = makeHuman(LOOK[lk]); addActor(o); W.traffic.push({ id: id++, kind: 'ped', look: lk, o, lane: l, s: hash(i, 11) * len(l), v: 0, max: 1 + hash(i, 13) * .5, len: .5, wait: 0, ph: i * 1.3 }); }
+  for (let i = 0; i < nBike; i++) { const l = bikes[i % bikes.length]; const t = ['bike', 'scooter', 'skate', 'bike', 'delivery'][i % 5]; const look = crowdLook(i * 7 + 300); const rider = makeHuman(look, { skates: t === 'skate' }); addActor(rider); let o = rider; if (t !== 'skate') { o = makeBike(CAR_COLS[(i + 2) % CAR_COLS.length], t === 'scooter' ? 'scooter' : t === 'delivery' ? 'delivery' : 'bike'); addActor(o); } W.traffic.push({ id: id++, kind: t, o, rider, lane: l, s: hash(i, 7) * len(l), v: 0, max: t === 'skate' ? 2.6 : 3.2 + hash(i, 9), len: .8, wait: 0, ph: i }); }
+  for (let i = 0; i < nPed; i++) { const l = sidewalk(m, i); if (!l) break; const lk = crowdLook(i * 7 + 1); const o = makeHuman(lk); addActor(o); W.traffic.push({ id: id++, kind: 'ped', look: lk, o, lane: l, s: hash(i, 11) * len(l), v: 0, max: 1 + hash(i, 13) * .5, len: .5, wait: 0, ph: i * 1.3 }); }
 }
 function sidewalk(m, i) { const cars = m.lanes.filter(l => l.type === 'car' && l.dir === 1); if (!cars.length) return null; const l = cars[i % cars.length]; const side = (i >> 1) % 2 ? 3 : -3; return { axis: l.axis, c: l.c + (l.axis === 'x' ? (side > 0 ? 2 : -3) : (side > 0 ? -3 : 2)), dir: i % 3 ? 1 : -1, type: 'ped' }; }
 function lanePos(a) { const l = a.lane; return l.axis === 'x' ? { x: a.s, y: l.c } : { x: l.c, y: a.s }; }

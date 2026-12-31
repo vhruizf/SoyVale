@@ -7,7 +7,7 @@ export const DEF = () => ({
   map: 'home', x: 8.5, y: 6.5, dir: 0,
   items: {}, hearts: {}, talked: {}, gifted: {}, flags: {}, met: {}, seen: {},
   needs: { e: 100, h: 70, f: 60, s: 50 },
-  look: {}, skating: false,
+  look: {}, outfit: {}, skating: false,
   plots: [0, 1, 2, 3, 4].map(() => ({ s: -1, w: 0 })), shells: [], harvest: 0,
   main: { ch: 0, step: 0, d: {} },
   side: {},          // id -> {st:'active'|'done', step, d}

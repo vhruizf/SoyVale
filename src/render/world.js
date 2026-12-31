@@ -357,7 +357,8 @@ function buildRoom(m, group, lamps, anim, neon, glow, env) {
   for (const f of m.furn) furniture(f, group, back, anim, glow, neon, m);
   // luces de techo
   const cols = m.light === 'neon' ? ['#ff5fa8', '#5ff0ff', '#b78cff'] : m.light === 'dim' ? ['#ffb070'] : ['#fff0d8'];
-  for (let i = 0; i < Math.max(1, Math.floor(m.w / 6)); i++) lamps.push({ x: (i + .5) * m.w / Math.max(1, Math.floor(m.w / 6)), y: 2.6, z: m.h * .5, c: cols[i % cols.length], indoor: 1 });
+  if (m.lampsAt) for (const [lx, lz] of m.lampsAt) lamps.push({ x: lx, y: 2.4, z: lz, c: cols[0], indoor: 1 });
+  else for (let i = 0; i < Math.max(1, Math.floor(m.w / 6)); i++) lamps.push({ x: (i + .5) * m.w / Math.max(1, Math.floor(m.w / 6)), y: 2.6, z: m.h * .5, c: cols[i % cols.length], indoor: 1 });
   void env;
 }
 function furniture(f, G, back, anim, glow, neon, m) {
@@ -365,7 +366,7 @@ function furniture(f, G, back, anim, glow, neon, m) {
   switch (f.k) {
     case 'bed': rb(G, w * .9, .35, d * .95, mat('#ffffff'), x, 0, z, .06); rb(G, w * .92, .14, d * .7, new THREE.MeshStandardMaterial({ map: fabricTexture(e.c || '#ff8fc0'), roughness: .95 }), x, .33, z + d * .12, .07); rb(G, w * .7, .14, .3, mat('#ffffff', { r: .95 }), x, .36, z - d * .35, .07); box(G, w * .95, .7, .08, mat('#b9773f'), x, .35, f.y + .05); break;
     case 'sofa': rb(G, w, .4, .8, new THREE.MeshStandardMaterial({ map: fabricTexture(e.c || '#8878c8'), roughness: .95 }), x, 0, z, .12); rb(G, w, .5, .25, new THREE.MeshStandardMaterial({ map: fabricTexture(shade(e.c || '#8878c8', -.1)), roughness: .95 }), x, .3, z - .3, .1); break;
-    case 'tv': box(G, w * .9, .55, .06, new THREE.MeshStandardMaterial({ color: '#111', emissive: '#4fa8ff', emissiveIntensity: .5, roughness: .1, metalness: .5 }), x, 1.1, wallZ); box(G, w * .7, .4, .4, mat('#6b4a3a'), x, .2, z); break;
+    case 'tv': box(G, w * .9, .55, .06, new THREE.MeshStandardMaterial({ color: '#111', emissive: '#4fa8ff', emissiveIntensity: .5, roughness: .1, metalness: .5 }), x, f.y <= 1 ? 1.1 : .72, f.y <= 1 ? wallZ : z - .05); box(G, w * .7, .4, .4, mat('#6b4a3a'), x, .2, z); break;
     case 'table': case 'tableR': if (f.k === 'tableR') { cyl(G, .4, .4, .05, mat('#ffffff', { r: .3 }), x, .72, z, 20); cyl(G, .05, .05, .7, mat('#888', { m: .8 }), x, .36, z); } else { rb(G, w * .95, .07, d * .9, mat('#c58a52'), x, .7, z, .02); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(G, .06, .7, .06, mat('#8a5a3a'), x + a * w * .4, .35, z + b * d * .35); } break;
     case 'chair': rb(G, .4, .06, .4, mat('#e8a048'), x, .42, z, .02); box(G, .4, .4, .05, mat('#e8a048'), x, .65, z - .18); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(G, .04, .42, .04, mat('#555'), x + a * .16, .21, z + b * .16); break;
     case 'fridge': rb(G, .8, 1.8, .7, mat('#f0f4f8', { r: .25, m: .3 }), x, 0, z, .06); break;
@@ -407,7 +408,7 @@ function furniture(f, G, back, anim, glow, neon, m) {
     case 'shelf': case 'foodshelf': rb(G, w, 1.5, .5, mat('#e8e0d0'), x, 0, z, .03); for (let k = 0; k < w * 4; k++) for (let q = 0; q < 3; q++) box(G, .18, .25, .25, mat(['#ff7a3d', '#ffd34d', '#3fb6ff', '#38d39f', '#ff5fa8'][(k + q) % 5]), f.x + .15 + k * .24, .3 + q * .45, z); break;
     case 'fruit': rb(G, w, .7, .6, mat('#b9773f'), x, 0, z, .03); for (let k = 0; k < 10; k++) sph(G, .09, mat(['#ff5050', '#ffd34d', '#7fd35a', '#ff9a3d'][k % 4]), f.x + .15 + (k % 5) * .35, .78, z - .1 + Math.floor(k / 5) * .2); break;
     case 'cage': rb(G, .8, .7, .6, mat('#e8f4f0', { t: 1, op: .7 }), x, .5, z, .03); box(G, .82, .5, .62, mat('#c9ccd2', { m: .8 }), x, .25, z); break;
-    case 'cabinet': { rb(G, .8, 1.7, .7, mat(['#7a4fd0', '#ff5fa8', '#3fb6ff', '#38d39f'][(e.n || 0) % 4], { r: .4 }), x, 0, z, .05); const sm = new THREE.MeshStandardMaterial({ color: '#111', emissive: ['#ff5fa8', '#5ff0ff', '#ffd34d', '#38d39f'][(e.n || 0) % 4], emissiveIntensity: 1.2 }); box(G, .6, .45, .02, sm, x, 1.25, z + .36); glow.push({ m: sm, day: 1, night: 1.5 }); break; }
+    case 'cabinet': { rb(G, .8, 1.7, .7, mat(['#7a4fd0', '#ff5fa8', '#3fb6ff', '#38d39f'][(e.n || 0) % 4], { r: .4 }), x, 0, z, .05); const sm = new THREE.MeshStandardMaterial({ color: '#111', emissive: ['#ff5fa8', '#5ff0ff', '#ffd34d', '#38d39f'][(e.n || 0) % 4], emissiveIntensity: 1.2 }); box(G, .6, .45, .02, sm, x, 1.25, z + .41); glow.push({ m: sm, day: 1, night: 1.5 }); if (e.n !== undefined) { const nm = ['CULEBRITA', 'DEFENSORES', 'LADRILLOS', 'TENIS', 'BLOQUES', 'ESTRELLAS'][e.n % 6]; const lt = new THREE.Mesh(new THREE.PlaneGeometry(.7, .16), new THREE.MeshBasicMaterial({ map: labelTexture(nm, '#1a1030', '#5ff0ff', true) })); lt.position.set(x, 1.58, z + .42); G.add(lt); } break; }
     case 'claw': rb(G, .9, 1.9, .8, mat('#ffc93c'), x, 0, z, .05); box(G, .8, .8, .7, new THREE.MeshStandardMaterial({ color: '#dff4ff', transparent: true, opacity: .35, roughness: 0 }), x, 1.4, z); break;
     case 'popcorn': rb(G, .6, 1.2, .5, mat('#e04848'), x, 0, z, .05); break;
     case 'trophy': rb(G, w * .9, 1, .4, mat('#9a6a44'), x, 0, z - .1, .03); for (let k = 0; k < 3; k++) cyl(G, .1, .05, .3, mat('#ffd34d', { m: .9, r: .2 }), x - .5 + k * .5, 1.15, z - .1); break;
@@ -419,6 +420,14 @@ function furniture(f, G, back, anim, glow, neon, m) {
     case 'escalator': rb(G, w, 1.2, d, mat('#c9ccd2', { m: .8, r: .25 }), x, 0, z, .05); break;
     case 'parcels': for (let k = 0; k < w * d * 3; k++) rb(G, .35, .3, .35, mat('#c9955a', { r: .9 }), f.x + .25 + (k % (w * 2)) * .45, (Math.floor(k / (w * 2)) % 3) * .31, f.y + .3 + Math.floor(k / (w * 6)) * .4, .02); break;
     case 'bikerack': for (let k = 0; k < w; k++) { const b = makeBike(['#ff5fa8', '#3fb6ff', '#ffc93c', '#38d39f'][k % 4]); b.position.set(f.x + .5 + k, 0, z); b.rotation.y = Math.PI / 2; G.add(b); } break;
+    case 'pwall': { // tabique interior bajo (vista de maqueta: se ve al personaje por encima)
+      const c = e.c || m.wall || '#ffe3d6', H = .95; box(G, w, H, d, mat(c, { r: .9 }), x, H / 2, z); box(G, w + .04, .06, d + .04, mat(shade(c, -.18)), x, H + .03, z); box(G, w + .02, .12, d + .02, mat(shade(c, -.28)), x, .06, z, 0, false); break; }
+    case 'floorzone': { const t = floorTexture({ t: e.t || 'tile', a: e.a || '#e8eef2', b: e.b }); t.repeat.set(w / 2, d / 2); const p = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: t, roughness: e.t === 'tile' ? .3 : .6 })); p.rotation.x = -Math.PI / 2; p.position.set(x, .006, z); p.receiveShadow = true; G.add(p); break; }
+    case 'closet': { const c = e.c || '#f2e6da'; rb(G, w * .92, 1.9, .6, mat(c, { r: .6 }), x, 0, z - .1, .04); for (const s2 of [-1, 1]) { box(G, w * .43, 1.7, .02, mat(shade(c, .05), { r: .5 }), x + s2 * w * .23, .98, z + .21); box(G, .03, .25, .04, mat('#c9a050', { m: .8, r: .3 }), x + s2 * .05, 1, z + .23); } break; }
+    case 'toilet': rb(G, .42, .4, .5, mat('#ffffff', { r: .15 }), x, 0, z + .05, .12); rb(G, .44, .5, .18, mat('#ffffff', { r: .15 }), x, .3, z - .2, .05); cyl(G, .19, .19, .03, mat('#e8eef4', { r: .2 }), x, .42, z + .08, 18); break;
+    case 'bathtub': rb(G, w * .95, .55, d * .85, mat('#ffffff', { r: .12 }), x, 0, z, .14); { const wt = new THREE.Mesh(new THREE.PlaneGeometry(w * .8, d * .6), new THREE.MeshStandardMaterial({ color: '#9fdcf5', roughness: .05, metalness: .1, transparent: true, opacity: .8 })); wt.rotation.x = -Math.PI / 2; wt.position.set(x, .5, z); G.add(wt); } cyl(G, .03, .03, .3, mat('#c9ccd2', { m: .9, r: .2 }), x - w * .4, .7, z - d * .3); break;
+    case 'bsink': rb(G, .55, .8, .45, mat('#f4f4f4', { r: .3 }), x, 0, z, .05); cyl(G, .17, .13, .08, mat('#ffffff', { r: .1 }), x, .82, z); cyl(G, .02, .02, .18, mat('#c9ccd2', { m: .9, r: .2 }), x, .92, z - .16); box(G, .45, .55, .03, new THREE.MeshStandardMaterial({ color: '#cfe8f4', roughness: .02, metalness: .9 }), x, 1.45, z - .2); break;
+    case 'nightstand': rb(G, .45, .5, .4, mat(e.c || '#c58a52'), x, 0, z, .04); cyl(G, .08, .12, .3, mat('#fff2d0', { e: '#ffd890', ei: .4 }), x, .65, z); break;
     case 'rug': { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: fabricTexture(e.c || '#e078a0'), roughness: 1 })); p.rotation.x = -Math.PI / 2; p.position.set(x, .012, z); p.receiveShadow = true; G.add(p); break; }
     case 'track': break;
     default: rb(G, w * .8, .8, d * .8, mat('#c9b3ff'), x, 0, z, .05);

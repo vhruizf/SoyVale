@@ -164,15 +164,48 @@ function room(id, name, w, h, o) {
   // pasillo de entrada (3 casillas de ancho, 3 de alto sobre el felpudo): ningún mueble sólido puede bloquearlo
   const hitsHall = (x, y, ww, hh) => x <= o.ex + 1 && x + ww - 1 >= o.ex - 1 && y + hh - 1 >= h - 3;
   for (const it of o.items) { let [k, x, y, ww = 1, hh = 1, e] = it;
-    if (!PASS.has(k) && hitsHall(x, y, ww, hh)) { const L = o.ex - 2 - (x + ww - 1), Rr = o.ex + 2 - x; const nx = x + (Math.abs(L) <= Math.abs(Rr) && o.ex - 2 - ww + 1 >= 0 ? L : Rr); x = Math.max(0, Math.min(w - ww, nx)); if (hitsHall(x, y, ww, hh)) continue; } m.furn.push({ k, x, y, w: ww, h: hh, e }); if (!PASS.has(k)) for (let j = y; j < y + hh; j++)for (let i = x; i < x + ww; i++)if (j >= 1 && inB(m, i, j)) m.o[gi(m, i, j)] = 'F'; m.objs.push({ x, y, w: ww, h: hh, k, e, pass: COUNTER.has(k) }); }
+    if (!PASS.has(k) && hitsHall(x, y, ww, hh)) { const L = o.ex - 2 - (x + ww - 1), Rr = o.ex + 2 - x; const nx = x + (Math.abs(L) <= Math.abs(Rr) && o.ex - 2 - ww + 1 >= 0 ? L : Rr); x = Math.max(0, Math.min(w - ww, nx)); if (hitsHall(x, y, ww, hh)) continue; } m.furn.push({ k, x, y, w: ww, h: hh, e }); if (!PASS.has(k)) for (let j = y; j < y + hh; j++)for (let i = x; i < x + ww; i++)if (j >= 1 && inB(m, i, j)) m.o[gi(m, i, j)] = 'F'; if (k !== 'pwall' && k !== 'floorzone') m.objs.push({ x, y, w: ww, h: hh, k, e, pass: COUNTER.has(k) }); }
+  if (o.zones) m.zones = o.zones; if (o.lamps) m.lampsAt = o.lamps;
   return m;
 }
-const PASS = new Set(['rug', 'rinkzone', 'window', 'poster', 'banner', 'clock', 'disco', 'mirror', 'blackboard', 'screen', 'foam', 'depboard', 'skatewall', 'neonsign', 'fridgewall', 'menuboard', 'stage', 'track']);
-const COUNTER = new Set(['counter', 'icecase', 'tdesk', 'mixer', 'cafebar', 'register']);
+const PASS = new Set(['floorzone', 'rug', 'rinkzone', 'window', 'poster', 'banner', 'clock', 'disco', 'mirror', 'blackboard', 'screen', 'foam', 'depboard', 'skatewall', 'neonsign', 'fridgewall', 'menuboard', 'stage', 'track']);
+const COUNTER = new Set(['bsink', 'counter', 'icecase', 'tdesk', 'mixer', 'cafebar', 'register']);
 function buildRooms() {
-  room('home', 'Casa de Vale', 16, 11, { music: 'home', ex: 8, floor: { t: 'wood', a: '#d9a26a' }, wall: '#ffe3d6', items: [['bed', 1, 1, 1, 2, { c: '#ff8fc0', owner: 'vale' }], ['bed', 3, 1, 1, 2, { c: '#5890d8', owner: 'victor' }], ['plant', 5, 1], ['mirror', 2, 0, 1, 1], ['window', 6, 0, 2, 1], ['tv', 9, 1, 2, 1], ['sofa', 8, 3, 4, 1, { c: '#8878c8' }], ['rug', 7, 5, 6, 2, { c: '#e078a0' }], ['fridge', 13, 1], ['stove', 14, 1], ['kcounter', 15, 1], ['table', 13, 5, 2, 1], ['chair', 12, 5], ['chair', 15, 5], ['clock', 11, 0], ['bookshelf', 0, 6], ['plant', 15, 9], ['plant', 0, 9], ['desk', 1, 4, 2, 1]] });
+  // Casa de la familia: pieza de los papás, pieza de Vale, pieza de Víctor, dos baños, cocina, comedor y living
+  room('home', 'Casa de Vale', 22, 15, { music: 'home', ex: 11, floor: { t: 'wood', a: '#d9a26a' }, wall: '#ffe3d6',
+    zones: [{ n: 'Pieza de los papás', x: 0, y: 1, w: 7, h: 5 }, { n: 'Baño', x: 8, y: 1, w: 3, h: 5 }, { n: 'Pieza de Vale', x: 12, y: 1, w: 4, h: 5 }, { n: 'Pieza de Víctor', x: 17, y: 1, w: 5, h: 5 },
+      { n: 'Cocina', x: 0, y: 7, w: 6, h: 7 }, { n: 'Comedor', x: 7, y: 7, w: 4, h: 7 }, { n: 'Baño de visitas', x: 19, y: 11, w: 3, h: 3 }, { n: 'Living', x: 11, y: 7, w: 11, h: 7 }],
+    lamps: [[3.5, 3.5], [9.5, 3.5], [14, 3.5], [19.5, 3.5], [3, 10.5], [9, 9.5], [15, 10], [20.5, 12.5]],
+    items: [
+      // pisos de cada ambiente
+      ['floorzone', 8, 1, 3, 5, { t: 'tile', a: '#e6f2f6', b: '#cfe4ec' }], ['floorzone', 0, 7, 6, 7, { t: 'tile', a: '#f4ece0', b: '#e2d4c0' }], ['floorzone', 19, 11, 3, 3, { t: 'tile', a: '#e6f2f6', b: '#cfe4ec' }],
+      ['floorzone', 12, 1, 4, 5, { t: 'wood', a: '#e8b8a0' }], ['floorzone', 17, 1, 5, 5, { t: 'wood', a: '#b8c4d8' }],
+      // tabiques (con puertas)
+      ['pwall', 7, 1, 1, 5], ['pwall', 11, 1, 1, 5], ['pwall', 16, 1, 1, 5],
+      ['pwall', 0, 6, 3, 1], ['pwall', 4, 6, 5, 1], ['pwall', 10, 6, 4, 1], ['pwall', 15, 6, 4, 1], ['pwall', 20, 6, 2, 1],
+      ['pwall', 6, 7, 1, 3], ['pwall', 18, 10, 1, 2], ['pwall', 18, 13, 1, 1], ['pwall', 19, 10, 3, 1],
+      // pieza de los papás
+      ['bed', 2, 1, 2, 2, { c: '#c8a0e0', owner: 'papas' }], ['nightstand', 1, 1], ['nightstand', 4, 1], ['closet', 6, 1, 1, 1, { owner: 'papas', c: '#d8c0a8' }], ['window', 0, 0, 1, 1], ['rug', 1, 3, 4, 2, { c: '#a088c8' }], ['plant', 0, 5], ['mirror', 5, 0, 1, 1],
+      // baño
+      ['bathtub', 8, 1, 2, 1], ['toilet', 10, 3], ['bsink', 8, 4],
+      // pieza de Vale
+      ['bed', 12, 1, 1, 2, { c: '#ff8fc0', owner: 'vale' }], ['closet', 15, 1, 1, 1, { owner: 'vale', c: '#ffd8ec' }], ['mirror', 13, 0, 1, 1], ['skatewall', 14, 0, 1, 1], ['desk', 14, 4, 2, 1], ['rug', 12, 3, 2, 2, { c: '#ff9ac8' }],
+      // pieza de Víctor
+      ['bed', 17, 1, 1, 2, { c: '#5890d8', owner: 'victor' }], ['closet', 21, 1, 1, 1, { owner: 'victor', c: '#c8d8f0' }], ['tv', 19, 1, 2, 1], ['poster', 18, 0, 1, 1], ['desk', 19, 4, 2, 1], ['rug', 17, 3, 3, 2, { c: '#5a7ac0' }],
+      // cocina
+      ['fridge', 0, 7], ['stove', 1, 7], ['kcounter', 2, 7, 3, 1], ['sink', 5, 7], ['kcounter', 1, 10, 3, 1], ['plant', 0, 13], ['clock', 3, 0, 1, 1],
+      // comedor
+      ['table', 8, 8, 2, 2], ['chair', 7, 8], ['chair', 7, 9], ['chair', 10, 8], ['chair', 10, 9], ['plant', 7, 13],
+      // living
+      ['tv', 14, 7, 3, 1], ['sofa', 13, 10, 4, 1, { c: '#8878c8' }], ['sofa', 18, 8, 1, 1, { c: '#e0a060' }], ['rug', 13, 8, 4, 2, { c: '#e078a0' }], ['bookshelf', 21, 7], ['plant', 17, 13],
+      // baño de visitas
+      ['toilet', 21, 13], ['bsink', 19, 13],
+    ] });
   room('homeL', 'Departamento de Luna', 14, 10, { music: 'home', ex: 7, floor: { t: 'wood', a: '#c7a07a' }, wall: '#e6f0ff', items: [['bed', 1, 1, 1, 2, { c: '#58b0e0', owner: 'luna' }], ['window', 3, 0, 3, 1], ['skatewall', 7, 0, 2, 1], ['sofa', 6, 3, 3, 1, { c: '#ffb0cf' }], ['tv', 6, 1, 2, 1], ['fridge', 11, 1], ['stove', 12, 1], ['table', 10, 5, 2, 1], ['chair', 9, 5], ['chair', 12, 5], ['rug', 5, 5, 4, 2, { c: '#7fd3f5' }], ['plant', 13, 8], ['bookshelf', 0, 6], ['desk', 1, 4, 2, 1]] });
   room('homeM', 'Casa de Matteo', 14, 10, { music: 'home', ex: 7, floor: { t: 'tile', a: '#e8e2d6' }, wall: '#e5f6ee', items: [['bed', 1, 1, 1, 2, { c: '#48a090', owner: 'matteo' }], ['window', 4, 0, 2, 1], ['mirror', 2, 0, 1, 1], ['trophy', 7, 1, 2, 1], ['sofa', 6, 4, 3, 1, { c: '#4b8bd0' }], ['tv', 6, 2, 2, 1], ['fridge', 11, 1], ['stove', 12, 1], ['table', 10, 5, 2, 1], ['chair', 9, 5], ['chair', 12, 5], ['plant', 13, 8], ['plant', 0, 8], ['desk', 1, 4, 2, 1]] });
+  // departamentos de Nina y Simón (en el Edificio Luna)
+  room('homeN', 'Departamento de Nina', 12, 9, { music: 'home', ex: 6, floor: { t: 'wood', a: '#e0c090' }, wall: '#f4ecff', zones: [{ n: 'Pieza de Nina', x: 0, y: 1, w: 4, h: 7 }, { n: 'Living', x: 5, y: 1, w: 7, h: 7 }], items: [['pwall', 4, 1, 1, 3], ['pwall', 4, 5, 1, 2], ['bed', 1, 1, 1, 2, { c: '#6890d8', owner: 'nina' }], ['closet', 3, 1, 1, 1, { owner: 'nina', c: '#d8e4ff' }], ['bookshelf', 0, 4], ['bookshelf', 0, 5], ['desk', 1, 6, 2, 1], ['window', 1, 0, 2, 1], ['sofa', 7, 4, 3, 1, { c: '#7fb0e0' }], ['tv', 7, 1, 3, 1], ['table', 10, 6, 1, 1], ['chair', 11, 6], ['plant', 11, 1], ['kcounter', 9, 2, 2, 1], ['rug', 6, 2, 4, 2, { c: '#a0c0f0' }]] });
+  room('homeS', 'Departamento de Simón', 12, 9, { music: 'home', ex: 6, floor: { t: 'wood', a: '#b88a5a' }, wall: '#fff0dc', zones: [{ n: 'Pieza de Simón', x: 0, y: 1, w: 4, h: 7 }, { n: 'Living', x: 5, y: 1, w: 7, h: 7 }], items: [['pwall', 4, 1, 1, 3], ['pwall', 4, 5, 1, 2], ['bed', 1, 1, 1, 2, { c: '#e8a048', owner: 'simon' }], ['closet', 3, 1, 1, 1, { owner: 'simon', c: '#f0dcc0' }], ['guitar', 0, 4], ['amp', 0, 5], ['desk', 1, 6, 2, 1], ['poster', 1, 0, 2, 1, { c: '#ff9a5c' }], ['sofa', 7, 4, 3, 1, { c: '#d86a4a' }], ['tv', 7, 1, 3, 1], ['table', 10, 6, 1, 1], ['chair', 11, 6], ['plant', 11, 1], ['kcounter', 9, 2, 2, 1], ['rug', 6, 2, 4, 2, { c: '#e8b070' }]] });
   room('rink', 'Jam & Roller', 22, 13, { music: 'rink', ex: 10, floor: { t: 'rink', a: '#e8b878', b: '#d0a060' }, wall: '#7a58b0', neon: 1, light: 'neon', items: [['rinkzone', 1, 3, 13, 7], ['stage', 4, 1, 5, 1], ['speaker', 2, 1], ['speaker', 10, 1], ['disco', 6, 0, 2, 1], ['banner', 1, 0, 4, 1], ['neonsign', 9, 0, 3, 1], ['bench', 1, 11, 3, 1], ['bench', 10, 11, 3, 1], ['plant', 0, 1], ['cafebar', 15, 3, 6, 1], ['menuboard', 16, 0, 4, 1], ['tableR', 16, 6], ['tableR', 19, 6], ['tableR', 16, 9], ['tableR', 19, 9], ['chair', 15, 6], ['chair', 18, 6], ['chair', 15, 9], ['chair', 18, 9], ['plant', 21, 11], ['coffee', 20, 1]] });
   room('ice', 'Heladería', 12, 9, { ex: 6, music: 'town', floor: { t: 'check', a: '#f8f0f4', b: '#f4b8cc' }, wall: '#bfe8d8', items: [['icecase', 1, 3, 7, 1], ['poster', 2, 0, 4, 1, { c: '#f888b0' }], ['window', 9, 0, 2, 1], ['tableR', 2, 6], ['tableR', 5, 6], ['tableR', 9, 5], ['chair', 1, 6], ['chair', 4, 6], ['chair', 8, 5], ['plant', 11, 1], ['plant', 0, 7]] });
   room('cinema', 'Cine', 14, 10, { ex: 7, music: 'mall', floor: { t: 'carpet', a: '#a83850', b: '#c04868' }, wall: '#403050', light: 'dim', items: [['screen', 3, 0, 8, 1], ['seats', 1, 4, 5, 1], ['seats', 8, 4, 5, 1], ['seats', 1, 6, 5, 1], ['seats', 8, 6, 5, 1], ['counter', 10, 8, 3, 1], ['popcorn', 13, 8], ['plant', 0, 8]] });
@@ -182,7 +215,7 @@ function buildRooms() {
   room('school', 'Colegio', 14, 10, { ex: 7, music: 'home', floor: { t: 'wood', a: '#e0b880' }, wall: '#f0e8c0', items: [['blackboard', 4, 0, 6, 1], ['tdesk', 6, 2, 2, 1], ['sdesk', 2, 5], ['sdesk', 4, 5], ['sdesk', 9, 5], ['sdesk', 11, 5], ['sdesk', 2, 7], ['sdesk', 4, 7], ['sdesk', 9, 7], ['sdesk', 11, 7], ['bookshelf', 0, 2], ['bookshelf', 13, 2], ['clock', 11, 0], ['window', 1, 0, 2, 1]] });
   room('market', 'Supermercado', 12, 9, { ex: 6, music: 'mall', floor: { t: 'tile', a: '#f0f8f0', b: '#c8e0c8' }, wall: '#e8f0d0', items: [['shelf', 1, 3, 3, 1], ['shelf', 1, 5, 3, 1], ['fridgewall', 4, 0, 3, 1], ['fruit', 5, 5, 2, 1], ['counter', 8, 3, 3, 1], ['window', 9, 0, 2, 1], ['plant', 11, 6]] });
   room('pets', 'Centro de mascotas', 12, 9, { ex: 6, music: 'home', floor: { t: 'tile', a: '#e0f4f0', b: '#b8dcd4' }, wall: '#d8f0c8', items: [['cage', 1, 1], ['cage', 2, 1], ['cage', 3, 1], ['cage', 4, 1], ['counter', 7, 3, 3, 1], ['foodshelf', 11, 1], ['poster', 5, 0, 2, 1, { c: '#68b088' }], ['plant', 11, 7]] });
-  room('arcade', 'Arcade', 12, 9, { ex: 6, music: 'rink', floor: { t: 'carpet', a: '#2c2458', b: '#ff60c0' }, wall: '#201838', neon: 1, light: 'neon', items: [['cabinet', 1, 1, 1, 1, { n: 0 }], ['cabinet', 2, 1, 1, 1, { n: 1 }], ['cabinet', 3, 1, 1, 1, { n: 2 }], ['cabinet', 5, 1, 1, 1, { n: 3 }], ['cabinet', 6, 1, 1, 1, { n: 1 }], ['claw', 10, 1], ['counter', 8, 5, 3, 1], ['poster', 8, 0, 2, 1, { c: '#60f0ff' }]] });
+  room('arcade', 'Arcade', 12, 9, { ex: 6, music: 'rink', floor: { t: 'carpet', a: '#2c2458', b: '#ff60c0' }, wall: '#201838', neon: 1, light: 'neon', items: [['cabinet', 0, 1, 1, 1, { n: 0 }], ['cabinet', 1, 1, 1, 1, { n: 1 }], ['cabinet', 2, 1, 1, 1, { n: 2 }], ['cabinet', 3, 1, 1, 1, { n: 3 }], ['cabinet', 5, 1, 1, 1, { n: 4 }], ['cabinet', 6, 1, 1, 1, { n: 5 }], ['cabinet', 0, 3, 1, 1, { n: 1 }], ['cabinet', 0, 5, 1, 1, { n: 0 }], ['claw', 10, 1], ['counter', 8, 5, 3, 1], ['poster', 8, 0, 2, 1, { c: '#60f0ff' }]] });
   room('bus', 'Terminal', 14, 9, { ex: 7, music: 'town', floor: { t: 'tile', a: '#e0e4ec', b: '#c0c8d4' }, wall: '#c8e0ec', items: [['counter', 1, 3, 4, 1], ['depboard', 6, 0, 4, 1], ['bench', 7, 5, 4, 1], ['bench', 7, 7, 4, 1], ['window', 11, 0, 2, 1], ['plant', 13, 1], ['plant', 0, 7]] });
   room('bus2', 'Terminal Costa', 14, 9, { ex: 7, music: 'beach', floor: { t: 'tile', a: '#f0ecd8', b: '#d8d0b0' }, wall: '#bfe4f0', items: [['counter', 1, 3, 4, 1], ['depboard', 6, 0, 4, 1], ['bench', 7, 5, 4, 1], ['bench', 7, 7, 4, 1], ['window', 11, 0, 2, 1], ['plant', 13, 1], ['plant', 0, 7]] });
   room('cafe', 'Café Playa', 12, 9, { ex: 6, music: 'beach', floor: { t: 'wood', a: '#e8c898' }, wall: '#a8e0f0', items: [['counter', 2, 3, 5, 1], ['tableR', 2, 6], ['tableR', 6, 6], ['tableR', 9, 5], ['surfboard', 8, 0, 1, 1, { c: '#f070a8' }], ['surfboard', 9, 0, 1, 1, { c: '#60d080' }], ['window', 4, 0, 2, 1], ['plant', 11, 1]] });
@@ -197,7 +230,8 @@ function buildRooms() {
   room('gasshop', 'Minimarket Bencinera Sol', 10, 8, { ex: 5, music: 'mall', floor: { t: 'tile', a: '#f6f2ea', b: '#e2d8c4' }, wall: '#ffe2cf', items: [['counter', 1, 3, 3, 1], ['shelf', 6, 2, 3, 1], ['shelf', 6, 4, 3, 1], ['fridgewall', 1, 0, 3, 1], ['window', 6, 0, 2, 1], ['plant', 9, 6]] });
   room('bikeshop', 'Bicicletería', 10, 8, { ex: 5, music: 'park', floor: { t: 'wood', a: '#cfe9da' }, wall: '#dfffee', items: [['counter', 6, 3, 3, 1], ['bikerack', 1, 2, 4, 1], ['bikerack', 1, 4, 4, 1], ['toolwall', 6, 0, 3, 1], ['plant', 0, 6]] });
 }
-function linkDoors() { for (const m of Object.values(MAPS)) for (const b of m.bld) { const r = MAPS[b.to]; if (r) r.out = { map: m.id, x: b.x + b.door + .5, y: b.y + b.h + .5, b }; } }
+function linkDoors() { for (const m of Object.values(MAPS)) for (const b of m.bld) { const r = MAPS[b.to]; if (r) r.out = { map: m.id, x: b.x + b.door + .5, y: b.y + b.h + .5, b }; }
+  for (const id of ['homeN', 'homeS']) if (MAPS[id] && MAPS.homeL) MAPS[id].out = MAPS.homeL.out; }
 export const SOLID_OBJ = new Set(['tree', 'palm', 'bush', 'fence', 'lamp', 'bench', 'sign', 'board', 'fbed', 'flowerbed', 'rock', 'umb', 'castle', 'mail', 'hydr', 'stop', 'B', 'X', 'F', 'fountain', 'busv', 'plot', 'pump', 'rental', 'statue', 'ringtoss', 'kiosk', 'tickets', 'tickets2', 'trash', 'ferris', 'coaster', 'carousel']);
 function computeSolid(m) { m.sol = new Uint8Array(m.w * m.h); for (let y = 0; y < m.h; y++)for (let x = 0; x < m.w; x++) { const i = gi(m, x, y); let s = SOLID_OBJ.has(m.o[i]) ? 1 : 0; if (m.g[i] === 'water') s = 1; if (m.indoor && y < 1) s = 1; m.sol[i] = s; } for (const k in m.warps) if (m.warps[k].door) { const [x, y] = k.split(',').map(Number); m.sol[gi(m, x, y)] = 1; } }
 export function buildAll() { buildBA(); buildCDS(); buildRooms(); linkDoors(); for (const m of Object.values(MAPS)) computeSolid(m); }

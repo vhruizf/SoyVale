@@ -32,14 +32,15 @@ export function makeHuman(L, opts = {}) {
   const body = bone(root, 0, 0, 0); body.scale.setScalar(S);
   const skin = mat(L.skin || '#f5c9a6', { r: .55 }), hairM = mat(L.hair || '#4a3020', { r: .5 }), shirtM = mat(L.shirt || '#58a0e0', { r: .8 }), pantsM = mat(L.pants || '#384068', { r: .85 });
   const shoeM = mat(L.shoes || '#f4f4f4', { r: .5 });
-  const hips = bone(body, 0, .42, 0);
+  const tall = L.tall || 1, wide = L.wide || 1; // estatura y contextura: cada personaje con su silueta
+  const hips = bone(body, 0, .42 * tall, 0);
   // piernas (hueso cadera → rodilla)
   const legs = [];
   for (const s of [-1, 1]) {
-    const lg = bone(hips, s * .075, 0, 0);
+    const lg = bone(hips, s * .075 * wide, 0, 0); lg.scale.y = tall;
     mesh(G.cap, L.socks && L.skirt ? mat(L.socks) : (L.skirt ? skin : pantsM), .06, .12, .06, 0, -.17, 0, lg);
     if (L.skirt && L.socks) mesh(G.cap, mat(L.socks), .062, .06, .062, 0, -.28, 0, lg);
-    const foot = mesh(G.sph, shoeM, .07, .05, .1, 0, -.38, .03, lg);
+    const foot = L.sandals ? (mesh(G.sph, skin, .06, .04, .09, 0, -.37, .03, lg), mesh(G.box, shoeM, .11, .02, .19, 0, -.41, .03, lg), mesh(G.box, shoeM, .1, .02, .02, 0, -.38, .06, lg)) : mesh(G.sph, shoeM, .07, .05, .1, 0, -.38, .03, lg);
     if (opts.skates) { mesh(G.box, mat('#ff5fa8'), .09, .03, .2, 0, -.42, .03, lg); for (const z of [-.06, .1]) mesh(G.cyl, mat('#ffffff'), .03, .03, .03, 0, -.45, z, lg).rotation.z = Math.PI / 2; }
     void foot; legs.push(lg);
   }
@@ -52,10 +53,17 @@ export function makeHuman(L, opts = {}) {
   if (L.print) { mesh(G.sph, mat('#ff5fa8'), .045, .04, .02, -.05, .22, .105, torso); mesh(G.sph, mat('#ff5fa8'), .045, .04, .02, .05, .22, .105, torso); }
   if (L.apron) mesh(G.box, mat(L.apron), .2, .25, .02, 0, .14, .11, torso);
   if (L.hood) mesh(G.torus, shirtM, .1, .1, .1, 0, .34, -.04, torso).rotation.x = Math.PI / 2.4;
+  if (L.stripe) mesh(G.cap, mat(L.stripe, { r: .8 }), .152, .03, .112, 0, .2, 0, torso);
+  if (L.bag) { const bm = mat(L.bag, { r: .7 }); mesh(rbox(.26, .3, .12, .04), bm, 1, 1, 1, 0, .06, -.17, torso); for (const s2 of [-1, 1]) mesh(G.box, bm, .035, .3, .03, s2 * .08, .2, .1, torso); }
+  if (L.moon) { mesh(G.torus, mat('#d4a640', { m: .8, r: .3 }), .07, .07, .012, 0, .3, .07, torso).rotation.x = -1.2; mesh(G.torus, mat(L.moon, { r: .3 }), .028, .028, .03, 0, .23, .118, torso); }
+  if (L.scarf) { const sm = mat(L.scarf, { r: .95 }); mesh(G.torus, sm, .1, .1, .16, 0, .34, 0, torso).rotation.x = Math.PI / 2; mesh(G.box, sm, .06, .16, .03, .06, .24, .11, torso); }
+  if (L.bow) mesh(G.sph, mat(L.bow), .05, .025, .02, 0, .33, .1, torso);
+  for (const o of torso.children) if (o.isMesh) { o.scale.x *= wide; o.scale.z *= wide; o.position.z *= wide; }
   // brazos (hombro → codo)
   const arms = [];
   for (const s of [-1, 1]) {
-    const sh = bone(torso, s * .17, .3, 0);
+    const sh = bone(torso, s * .17 * wide, .3, 0);
+    if (L.ruffle) mesh(G.sph, L.jacket ? mat(L.jacket) : shirtM, .075, .03, .07, s * .01, .03, 0, sh).rotation.z = -s * .4;
     mesh(G.cap, L.arms ? mat(L.arms, { r: .9 }) : (L.jacket ? mat(L.jacket) : shirtM), .05, .1, .05, 0, -.08, 0, sh);
     const fore = bone(sh, 0, -.18, 0);
     mesh(G.cap, L.arms ? mat(L.arms, { r: .9 }) : skin, .042, .07, .042, 0, -.05, 0, fore);
@@ -82,9 +90,29 @@ export function makeHuman(L, opts = {}) {
   mesh(G.sph, mat(shade(L.skin || '#f5c9a6', -.08)), .018, .015, .015, 0, -.04, .19, head);
   const mouth = mesh(G.sph, mat('#9a2a40', { r: .5 }), .035, .012, .01, 0, -.1, .17, head);
   if (L.beard) mesh(G.sph, mat(L.beard), .17, .12, .15, 0, -.08, .04, head);
+  if (L.stache) mesh(G.cap, mat(L.stache), .016, .05, .016, 0, -.075, .185, head).rotation.z = Math.PI / 2;
+  if (L.freckles) { const fm = mat(shade(L.skin || '#f5c9a6', -.28)); for (const s of [-1, 1]) for (const [a, b] of [[.08, -.04], [.105, -.05], [.09, -.065], [.12, -.035]]) mesh(G.sphLo, fm, .007, .007, .004, s * a, b, .183, head); }
   // pelo
   const st = L.style || 'short';
+  const back = (sx, sy, sz, y, z) => mesh(G.sph, hairM, sx, sy, sz, 0, y, z, head);
   if (st === 'curly') { for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; mesh(G.sphLo, hairM, .09, .09, .09, Math.cos(a) * .16, .1 + Math.sin(i * 1.7) * .03, Math.sin(a) * .14 - .02, head); } mesh(G.half, hairM, .215, .19, .2, 0, .02, -.01, head); }
+  else if (st === 'afro') { mesh(G.sphLo, hairM, .3, .27, .28, 0, .1, -.04, head); }
+  else if (st === 'bald') { for (const s of [-1, 1]) mesh(G.sph, hairM, .05, .07, .1, s * .19, .03, -.06, head); mesh(G.sph, hairM, .17, .07, .06, 0, .01, -.16, head); }
+  else if (st === 'buzz') { mesh(G.half, hairM, .207, .16, .197, 0, .05, -.005, head); }
+  else if (st === 'mohawk') { mesh(G.half, mat(shade(L.hair || '#4a3020', -.3)), .205, .14, .195, 0, .05, 0, head); for (let i = 0; i < 5; i++) mesh(G.cone, hairM, .045, .14, .07, 0, .2 + Math.sin(i / 4 * Math.PI) * .03, .14 - i * .075, head).rotation.x = -.5 + i * .25; }
+  else if (st === 'spiky') { mesh(G.half, hairM, .215, .17, .205, 0, .04, -.01, head); for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; const c = mesh(G.cone, hairM, .05, .13, .05, Math.cos(a) * .12, .2, Math.sin(a) * .11, head); c.rotation.set(Math.sin(a) * .6, 0, -Math.cos(a) * .6); } }
+  else if (st === 'lowpony') { // peinado de Vale: pelo liso tirado hacia atrás, raya al medio y cola baja
+    mesh(G.half, hairM, .217, .19, .205, 0, .03, -.01, head);
+    mesh(G.box, skin, .008, .01, .12, 0, .215, .06, head); // raya al medio
+    for (const s of [-1, 1]) mesh(G.sph, hairM, .05, .12, .12, s * .175, -.0, -.04, head);
+    back(.17, .16, .1, -.04, -.13);
+    const p = bone(head, 0, -.1, -.2); mesh(G.sph, mat(L.ribbon || '#2a1a14'), .04, .04, .04, 0, 0, .01, p); mesh(G.cap, hairM, .055, .2, .05, 0, -.17, -.02, p).rotation.x = .12; root.userData.pony = p; }
+  else if (st === 'curtain') { // peinado de Víctor: melena hasta la mandíbula con flequillo cortina abierto al medio
+    mesh(G.half, hairM, .225, .2, .215, 0, .03, -.01, head);
+    back(.2, .19, .12, -.06, -.11);
+    for (const s of [-1, 1]) { mesh(G.sph, hairM, .07, .16, .13, s * .175, -.05, -.01, head); const f = mesh(G.sph, hairM, .11, .06, .07, s * .085, .12, .14, head); f.rotation.z = s * .5; mesh(G.sph, hairM, .05, .1, .04, s * .155, .02, .14, head); } }
+  else if (st === 'bob') { mesh(G.half, hairM, .222, .19, .212, 0, .03, -.01, head); mesh(G.cyl, hairM, .225, .2, .21, 0, -.04, -.02, head); mesh(G.box, hairM, .3, .06, .05, 0, .13, .15, head); }
+  else if (st === 'pigtails') { mesh(G.half, hairM, .217, .18, .205, 0, .04, -.01, head); mesh(G.sph, hairM, .2, .09, .08, 0, .14, .1, head); for (const s of [-1, 1]) { const p = bone(head, s * .2, .1, -.06); mesh(G.sph, mat(L.ribbon || '#ff5fa8'), .04, .04, .04, 0, 0, 0, p); mesh(G.cap, hairM, .06, .12, .06, s * .04, -.1, 0, p).rotation.z = s * .35; } }
   else {
     mesh(G.half, hairM, .218, st === 'swoop' ? .2 : .17, .205, 0, .04, -.01, head);
     mesh(G.sph, hairM, .2, .1, .08, st === 'swoop' ? .03 : 0, .14, .1, head).rotation.z = st === 'swoop' ? -.3 : 0; // flequillo
@@ -94,6 +122,9 @@ export function makeHuman(L, opts = {}) {
     if (st === 'pony') { const p = bone(head, 0, .05, -.2); mesh(G.cap, hairM, .06, .14, .06, 0, -.12, -.03, p).rotation.x = .3; root.userData.pony = p; }
     if (st === 'bun') mesh(G.sph, hairM, .09, .09, .09, 0, .2, -.08, head);
   }
+  if (L.band) mesh(G.torus, mat(L.band), .2, .2, .12, 0, .12, 0, head).rotation.x = Math.PI / 2 - .35;
+  if (L.beanie) { mesh(G.half, mat(L.beanie, { r: .95 }), .228, .17, .218, 0, .08, 0, head); mesh(G.cyl, mat(shade(L.beanie, -.15), { r: .95 }), .228, .05, .218, 0, .09, 0, head); mesh(G.sphLo, mat('#ffffff', { r: 1 }), .05, .05, .05, 0, .27, 0, head); }
+  if (L.phones) { const pm = mat(L.phones, { r: .3 }); mesh(G.torus, pm, .22, .22, .1, 0, .04, 0, head).rotation.y = Math.PI / 2; for (const s of [-1, 1]) mesh(G.cyl, pm, .06, .04, .06, s * .21, -.01, 0, head).rotation.z = Math.PI / 2; }
   if (L.cap) { mesh(G.half, mat(L.cap), .225, .13, .215, 0, .08, 0, head); mesh(G.cyl, mat(L.cap), .14, .012, .1, 0, .09, .19, head); }
   if (L.glasses) for (const s of [-1, 1]) mesh(G.torus, mat('#3c3c5a', { r: .3 }), .055, .055, .03, s * .075, 0, .19, head);
   if (L.earrings) for (const s of [-1, 1]) mesh(G.sph, mat('#ffd34d', { m: .8, r: .25 }), .015, .015, .015, s * .2, -.07, 0, head);

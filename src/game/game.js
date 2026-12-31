@@ -7,11 +7,12 @@ import { makeCar, makeAnimal } from '../render/chars.js';
 import { say, ask, choose, panel, toast, banner, transition, hideDlg, H, pushH, popH } from '../ui/ui.js';
 import { sfx, playMusic, setVolume } from '../core/audio.js';
 import { W, spawnPlayer, spawnNPCs, spawnTraffic, spawnCans, setMode, front, npcNear, pedNear, nearObj, nearFurn, setMarker, clearMarker, refreshNPCs, rebuildPlayer, RENT, FUEL } from './sim.js';
-import { NPCS, npcById, schedFor, pc, fmt, LINES, INTRO, EVENTS, GIFTS, NAMES, friends, COLORS } from './people.js';
+import { NPCS, npcById, schedFor, pc, fmt, LINES, INTRO, EVENTS, GIFTS, NAMES, friends, COLORS, outfitsFor } from './people.js';
 import { CHAPTERS, SIDE, R, curCh, curStep, objective, sideStep, activeSides, availSide, hintFor } from './story.js';
 import { IT, SHOPS, SELLERS } from './items.js';
 import { ctlPrefs, saveCtl, editCtl } from './input.js';
 import { rhythmGame, orderGame, timingGame, mashGame, changeGame } from './mini.js';
+import { ARCADE, arcadeGame } from './arcade.js';
 import { reply, TOPICS, typeText, chatFriends, pushMsg, unreadTotal, spontaneous, chatName } from './chat.js';
 
 export const G = { pedNames: {}, pedLooks: {}, busy: false, followers: [], parked: null, job: null, course: null, race: null, lastSave: 0, onQuit: null };
@@ -46,6 +47,10 @@ export const FESTS = [
 ];
 export const festToday = () => FESTS.find(f => f.d === (S.day - 1) % 28 + 1);
 const HOMES = ['home', 'homeL', 'homeM'];
+const myHomeDoor = to => to === pc().home || (to === 'homeL' && pc().tower);
+const doorTarget = to => (to === 'homeL' && pc().tower) ? pc().home : to;
+const CAT = () => !!pc().animal;
+const catNo = () => { toast('🐾 Los gatos no usan vehículos... ¡pero corren rapidísimo!'); };
 const fmtH = h => `${h % 24}:00`;
 // ¿Lo necesita una misión en curso? Entonces se ignoran días de cierre y feriados (nunca bloquear la historia).
 function questNeeds(to) {
@@ -53,7 +58,7 @@ function questNeeds(to) {
   return steps.some(st => st.at?.map === to || (st.talk && schedFor(npcById(R(st.talk)) || {})?.map === to));
 }
 export function closedReason(b) {
-  if (HOMES.includes(b.to)) { if (b.to !== pc().home && !S.flags['visit_' + b.to] && (hour() < 9 || hour() >= 21)) return 'Es muy tarde para visitar. Vuelve entre 9:00 y 21:00.'; return null; }
+  if (HOMES.includes(b.to)) { if (!myHomeDoor(b.to) && !S.flags['visit_' + b.to] && (hour() < 9 || hour() >= 21)) return 'Es muy tarde para visitar. Vuelve entre 9:00 y 21:00.'; return null; }
   const h = hour(), [a, c] = b.open || [0, 24], inHours = a < c ? h >= a && h < c : h >= a || h < c;
   if (!inHours) return `${b.n} está cerrado. Horario: ${fmtH(a)} a ${fmtH(c)}.`;
   if (questNeeds(b.to)) return null;
@@ -74,7 +79,7 @@ function checkWarps() {
   if (b && p.vy < -.6 && p.mode !== 'car' && W.t > (G.doorCool || 0)) {
     const why = closedReason(b);
     if (why) { if (W.t - (G.closedT || 0) > 2.5) { G.closedT = W.t; sfx('bump'); toast('🔒 ' + why); } return; }
-    const r = MAPS[b.to]; sfx('door'); G.doorCool = W.t + 1.2; busy(() => transition(() => enterMap(b.to, r.ex + .5, r.h - 1.6), b.n)); return;
+    const to = doorTarget(b.to), r = MAPS[to]; sfx('door'); G.doorCool = W.t + 1.2; busy(() => transition(() => enterMap(to, r.ex + .5, r.h - 1.6), to !== b.to ? r.name : b.n)); return;
   }
   const k = Math.floor(p.x) + ',' + Math.floor(p.y); if (k === lastWarp) return; lastWarp = k;
   const w = m.warps[k]; if (!w) return;
@@ -174,7 +179,7 @@ const PED_F = ['Camila', 'Sofía', 'Martina', 'Josefa', 'Antonia', 'Florencia', 
 const PED_LINES = ['¡Qué lindo día para salir a caminar!', 'Voy apurad@ al trabajo, pero dime.', 'Las ciclovías nuevas están geniales, ¿no?', 'Dicen que en Jam & Roller hay un café muy rico.', '¿Has subido a la noria? Desde arriba se ve toda la ciudad.', 'La bencinera Sol nunca cierra, por si acaso.', 'Cuidado al cruzar: usa siempre el paso de cebra.', 'En el mall abrieron una tienda nueva.'];
 async function talkPed(a) {
   return busy(async () => {
-    const fem = /^(rosa|ana|dani|sofia|mica|flor|marta|lola|pili|ines|paula|rosaura|carla|elena|lucia|tamara|monica|nina|ambar|jim)/.test(a.look || ''), id = 'ped_' + a.id;
+    const fem = !!(a.look && a.look.fem), id = 'ped_' + a.id;
     if (!G.pedNames[id]) { G.pedNames[id] = (fem ? PED_F : PED_M)[(a.id * 7) % 10]; G.pedLooks[G.pedNames[id]] = a.look; }
     a.hold = true; const n = { id, def: { name: G.pedNames[id], fem } };
     try {
@@ -247,7 +252,7 @@ async function busTrip(id) {
 }
 async function hairMenu() {
   if (S.money < 8) { toast('Un corte cuesta $8.'); return; }
-  const st = [['Trenzas', 'braids'], ['Pelo largo', 'long'], ['Cola de caballo', 'pony'], ['Corto', 'short'], ['Rulos', 'curly'], ['Moño', 'bun'], ['Jopo', 'swoop']];
+  const st = [['Trenzas', 'braids'], ['Pelo largo', 'long'], ['Cola de caballo', 'pony'], ['Cola baja', 'lowpony'], ['Coletas', 'pigtails'], ['Melena con cortina', 'curtain'], ['Bob', 'bob'], ['Corto', 'short'], ['Rapado', 'buzz'], ['Puntas', 'spiky'], ['Rulos', 'curly'], ['Afro', 'afro'], ['Moño', 'bun'], ['Jopo', 'swoop'], ['Mohicano', 'mohawk']];
   const cols = [['Castaño', '#5a3420'], ['Negro', '#1e1a20'], ['Rubio', '#e8c060'], ['Rosado', '#ff7ab8'], ['Lila', '#a07ad8'], ['Pelirrojo', '#c0482b']];
   const i = await choose([...st.map(s => ({ label: s[0] })), { label: 'Cancelar' }], { cancel: st.length, title: 'Peinado' }); if (i >= st.length) return;
   const j = await choose(cols.map(c => ({ label: c[0] })), { cancel: 0, title: 'Color' });
@@ -292,7 +297,7 @@ function jobTick() {
 }
 
 /* ---------- Examen de conducir y carrera ---------- */
-function startCourse() { const pts = MAPS.ba.spots.course; G.course = { pts, i: 0, prev: { mode: S.veh.mode } }; S.veh.carTest = 1; if (!S.veh.car) S.veh.car = { c: '#ffffff', fuel: 5, test: 1 }; setMode('car'); setMarker(pts[0][0] + .5, pts[0][1] + .5, '#ff5fa8'); toast('🚗 Pasa por los 4 conos rosados.'); }
+function startCourse() { if (CAT()) { catNo(); return; } const pts = MAPS.ba.spots.course; G.course = { pts, i: 0, prev: { mode: S.veh.mode } }; S.veh.carTest = 1; if (!S.veh.car) S.veh.car = { c: '#ffffff', fuel: 5, test: 1 }; setMode('car'); setMarker(pts[0][0] + .5, pts[0][1] + .5, '#ff5fa8'); toast('🚗 Pasa por los 4 conos rosados.'); }
 function courseTick() { const c = G.course, p = W.player; const [x, y] = c.pts[c.i]; if (dist(p.x, p.y, x + .5, y + .5) < 1.4) { sfx('good'); c.i++; if (c.i >= c.pts.length) { clearMarker(); G.course = null; S.main.d.courseDone = 1; if (S.veh.car?.test) S.veh.car = null; S.veh.carTest = 0; setMode('walk'); toast('🏁 ¡Recorrido completo!'); } else setMarker(c.pts[c.i][0] + .5, c.pts[c.i][1] + .5, '#ff5fa8'); } }
 function startRace() { const pts = [[40, 28], [52, 32], [50, 41], [36, 39]]; G.race = { pts, i: 0, t0: W.t, limit: 34 }; setMarker(pts[0][0] + .5, pts[0][1] + .5, '#5ff0ff'); toast('🏁 ¡Carrera! Pasa por los 4 puntos en 34 segundos.'); }
 function raceTick() { const r = G.race, p = W.player; if (W.t - r.t0 > r.limit) { G.race = null; clearMarker(); toast('⏱️ ¡Se acabó el tiempo! Habla con Gastón para intentarlo otra vez.'); S.main.d.raceTry = 2; return; } const [x, y] = r.pts[r.i]; if (dist(p.x, p.y, x + .5, y + .5) < 1.5) { sfx('good'); r.i++; if (r.i >= r.pts.length) { G.race = null; clearMarker(); S.main.d.raceWon = 1; sfx('get'); } else setMarker(r.pts[r.i][0] + .5, r.pts[r.i][1] + .5, '#5ff0ff'); } }
@@ -345,7 +350,7 @@ export async function interact() {
   if (W.map.outdoor) {
     if (p.mode === 'car') { const pu = nearObj(p.x, p.y, ['pump'], 1.8); if (pu) { busy(refuelMenu); return; } }
     const o = nearObj(f.x, f.y, null, 1) || nearObj(p.x, p.y, null, .9);
-    if (G.parked && S.veh.car && p.mode !== 'car' && dist(p.x, p.y, S.veh.car.pos.x, S.veh.car.pos.y) < 1.8) { if (!has('licencia')) { toast('Necesitas licencia de conducir.'); return; } removeActor(G.parked); G.parked = null; p.x = S.veh.car.pos.x; p.y = S.veh.car.pos.y; setMode('car'); toast(`🚗 Bencina: ${S.veh.car.fuel.toFixed(1)} L · B para bajarte`); return; }
+    if (G.parked && S.veh.car && p.mode !== 'car' && dist(p.x, p.y, S.veh.car.pos.x, S.veh.car.pos.y) < 1.8) { if (CAT()) { catNo(); return; } if (!has('licencia')) { toast('Necesitas licencia de conducir.'); return; } removeActor(G.parked); G.parked = null; p.x = S.veh.car.pos.x; p.y = S.veh.car.pos.y; setMode('car'); toast(`🚗 Bencina: ${S.veh.car.fuel.toFixed(1)} L · B para bajarte`); return; }
     if (o) { await useOutdoor(o); return; }
     const big = nearFurn(p.x, p.y, 2.2); if (big && ['ferris', 'carousel', 'coaster'].includes(big.k)) { busy(() => ride(big.k)); return; }
   } else {
@@ -369,12 +374,25 @@ async function useOutdoor(o) {
 async function useFurn(f) {
   const k = f.k, id = W.map.id, e = f.e || {};
   switch (k) {
-    case 'bed': if (e.owner && e.owner !== S.pc && !(e.owner === 'vale' && false)) { await say(null, `Es la cama de ${NAMES[e.owner] || 'alguien más'}.`); return; } if (hour() >= 18 || hour() < 6) await sleep(); else { const i = await ask(null, 'Todavía es de día. ¿Dormir una siesta? (2 horas)', ['Siesta', 'No']); if (i === 0) await transition(() => { S.min += 120; }, 'Zzz...', 600); } return;
+    case 'bed': if (e.owner && e.owner !== S.pc && !(e.owner === 'papas' && (S.pc === 'mama' || S.pc === 'papa'))) { await say(null, `Es la cama de ${e.owner === 'papas' ? 'tus papás' : NAMES[e.owner] || 'alguien más'}.`); return; } if (hour() >= 18 || hour() < 6) await sleep(); else { const i = await ask(null, 'Todavía es de día. ¿Dormir una siesta? (2 horas)', ['Siesta', 'No']); if (i === 0) await transition(() => { S.min += 120; }, 'Zzz...', 600); } return;
+    case 'closet': { // clóset: cambiarse de ropa
+      if (e.owner && e.owner !== S.pc && !(e.owner === 'papas' && (S.pc === 'mama' || S.pc === 'papa'))) { await say(null, `Es el clóset de ${e.owner === 'papas' ? 'tus papás' : NAMES[e.owner] || 'alguien más'}. Mejor no desordenarlo.`); return; }
+      const list = outfitsFor(S.pc), cur = S.outfit[S.pc] || 0;
+      const i = await choose([...list.map((o, k) => ({ label: (k === cur ? '✔ ' : '👕 ') + o.n })), { label: 'Cancelar' }], { cancel: list.length, title: 'Clóset · ¿Qué te pones?', sel: cur });
+      if (i >= list.length) return; S.outfit[S.pc] = i; S.flags.wear = null; await transition(() => rebuildPlayer(), '👗 Cambiándose...', 350); sfx('get'); toast(`✨ ${list[i].n}`); return; }
+    case 'toilet': await say(null, pick(['Tiras la cadena. ¡Todo limpio!', 'Hay un librito de chistes al lado.'])); return;
+    case 'bsink': S.needs.s = Math.min(100, (S.needs.s || 0) + 5); await say(null, pick(['Te lavas las manos con jabón de frutilla.', 'Te lavas los dientes. ¡Sonrisa brillante!', 'Te miras al espejo y te arreglas el pelo.'])); return;
+    case 'bathtub': await transition(() => { S.min += 30; S.needs.e = Math.min(100, S.needs.e + 15); }, '🛁 Un baño de espuma...', 700); toast('Te sientes como nuev' + (pc().fem ? 'a' : 'o') + '.'); return;
+    case 'nightstand': await say(null, pick(['Una lámpara y un libro a medio leer.', 'Hay una foto de la familia en la playa.'])); return;
     case 'mirror': { const opts = ['Ropa de siempre']; if (has('vestido')) opts.push('Vestuario de competencia'); if (has('uniforme')) opts.push('Uniforme del equipo'); opts.push('Cancelar'); const i = await choose(opts, { cancel: opts.length - 1, title: '¿Qué te pones?' }); if (i === opts.length - 1) return; S.flags.wear = i === 0 ? null : opts[i].startsWith('Vest') ? 'vestido' : 'uniforme'; rebuildPlayer(); sfx('get'); return; }
     case 'tv': await say(null, pick(['Noticias: "¡Inauguran nuevas ciclovías en toda la ciudad!"', 'Noticias: "El Campeonato Nacional de Patinaje será en Costa del Sol."', 'Dibujos animados. Bartolo mira atento.', 'Pronóstico: sol radiante, ideal para patinar.'])); return;
     case 'fridge': await say(null, 'Comes algo rico. ¡Energía recargada!'); return;
     case 'bookshelf': await say(null, pick(['"Guía de patinaje: mira un punto fijo para girar."', '"Atlas de la ciudad: la noria está al noreste, el lago al sureste."', '"Recetario de la abuela: dulce de leche casero."'])); return;
-    case 'cabinet': if (!has('ficha') && S.money < 1) { await say(null, 'Necesitas una ficha.'); return; } if (has('ficha')) takeItem('ficha'); else addMoney(-1); { const r = await timingGame({ title: 'Lluvia de Estrellas', rounds: 5, zone: .14, speed: 1.6, icon: '⭐', label: 'Atrapa la estrella en la zona', color: '#ff5fa8' }); if (r.ratio >= .8) { S.flags.arcadeAce = 1; S.stars++; toast('⭐ ¡Excelente!'); } else toast(`Puntaje: ${Math.round(r.ratio * 1000)}`); } return;
+    case 'cabinet': { const g = e.n === 5 ? null : ARCADE[(e.n || 0) % ARCADE.length];
+      const ok = await ask(null, g ? `🕹️ ${g.n}: ${g.d} (1 ficha)` : '🕹️ Lluvia de Estrellas: atrapa la estrella en la zona. (1 ficha)', ['Jugar', 'No']); if (ok !== 0) return;
+      if (!has('ficha') && S.money < 1) { await say(null, 'Necesitas una ficha. En el mesón venden a $1.'); return; } if (has('ficha')) takeItem('ficha'); else addMoney(-1);
+      const r = g ? await arcadeGame(g.id) : await timingGame({ title: 'Lluvia de Estrellas', rounds: 5, zone: .14, speed: 1.6, icon: '⭐', label: 'Atrapa la estrella en la zona', color: '#ff5fa8' });
+      if (r.ratio >= .8) { S.flags.arcadeAce = 1; S.stars++; toast('⭐ ¡Puntaje excelente!'); } else toast(g ? `Puntaje: ${r.score}` : `Puntaje: ${Math.round(r.ratio * 1000)}`); } return;
     case 'seats': if (id === 'cinema') { if (S.side.celular?.st === 'active' && !has('celular') && !S.flags.foundCel) { S.flags.foundCel = 1; giveItem('celular'); await say(null, '¡Hay un celular entre las butacas!'); return; } const i = await ask(null, 'Ver una película: $6', ['Ver', 'No']); if (i === 0) { if (S.money < 6) { toast('No te alcanza.'); return; } addMoney(-6); await transition(() => { S.min += 120; S.stats.movies++; }, '🎬 "Patinadoras del espacio" ...', 1600); await say(null, '¡Qué película tan buena!'); } } return;
     case 'piano': case 'drums': case 'guitar': case 'mic': { const r = await rhythmGame({ title: 'Improvisación', track: 'home', bars: 4 }); if (r.ratio > .85) { S.stars++; toast('⭐'); } return; }
     case 'cafebar': case 'menuboard': await say(null, 'La cafetería de Jam & Roller: café, batidos, cupcakes y medialunas. Habla con Coco para pedir.'); return;
@@ -410,6 +428,7 @@ async function rentalMenu() {
   const free = has('cupon'); const i = await ask(null, `Scooter eléctrico: ${free ? 'desbloqueo gratis con cupón' : `$${RENT.unlock} desbloqueo`} + $${RENT.perMin}/min + $${RENT.perTile}/m`, ['Arrendar', 'Cancelar']);
   if (i !== 0) return; if (!free && S.money < RENT.unlock + 1) { toast('No te alcanza.'); return; }
   if (free) takeItem('cupon'); else addMoney(-RENT.unlock);
+  if (CAT()) { catNo(); return; }
   S.veh.rent = { t0: S.day * 1440 + S.min, dist: 0, free }; setMode('scooter'); sfx('bell2'); toast('🛴 ¡Scooter desbloqueado! B para terminar el viaje.');
 }
 export function endRent(forced) {
@@ -422,6 +441,7 @@ export function pressB() {
   if (G.busy || H.length) return; const p = W.player; if (!p) return;
   if (p.mode === 'car') { if (G.course) { toast('Termina el examen primero.'); return; } const m = W.map; const sx = p.x + Math.cos(p.dir) * 1, sy = p.y - Math.sin(p.dir) * 1; S.veh.car.pos = { map: S.map, x: p.x, y: p.y, r: p.dir }; setMode('walk'); let ok = false; for (const [dx, dy] of [[Math.cos(p.dir), -Math.sin(p.dir)], [-Math.cos(p.dir), Math.sin(p.dir)], [0, 1], [0, -1], [1, 0], [-1, 0]]) { const nx = p.x + dx * .9, ny = p.y + dy * .9; if (!m.sol[gi(m, Math.floor(nx), Math.floor(ny))]) { p.x = nx; p.y = ny; ok = true; break; } } void sx; void sy; void ok; spawnParked(); return; }
   if (p.mode === 'scooter') { if (nearStation()) endRent(false); else busy(async () => { const i = await ask(null, `No hay estación cerca. ¿Dejar el scooter aquí? (multa $${RENT.fee})`, ['Dejarlo', 'Seguir']); if (i === 0) endRent(false); }); return; }
+  if (CAT()) { catNo(); return; }
   const out = W.map.outdoor; const seq = ['walk']; if (has('patines') || has('patines_pro')) seq.push('skate'); if (S.veh.bike && out) seq.push('bike');
   if (seq.length === 1) { toast(W.map.outdoor ? 'Consigue patines o una bici para moverte más rápido.' : 'Aquí adentro solo puedes caminar o patinar.'); return; }
   const i = seq.indexOf(p.mode); setMode(seq[(i + 1) % seq.length]); toast({ walk: '🚶 Caminando', skate: '🛼 ¡Patines puestos!', bike: '🚲 ¡A pedalear!' }[p.mode]);
@@ -447,11 +467,12 @@ export function timeTick(dt) {
 }
 
 /* ---------- HUD ---------- */
+const zoneName = () => { const z = W.map?.zones, p = W.player; if (!z || !p) return ''; const q = z.find(r => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h); return q ? q.n : ''; };
 export function hud() {
   if (!W.player) return; const h = $('hud'); h.hidden = false;
   const hh = S.min / 60 % 24, ico = hh >= 6 && hh < 19 ? '☀️' : '🌙';
   h.innerHTML = `<div class="row"><b>${ico} ${clock().replace(/^(\d+)/, m => String(+m % 24))}</b><span>${DAYN[(S.day - 1) % 7]} · Día ${S.day}</span></div><div class="row"><b>💰 $${Math.floor(S.money)}</b><span>⭐ ${S.stars}</span></div>`;
-  const o = $('obj'); const t = objective(); o.hidden = !t; if (t) o.innerHTML = `<small>${curCh() ? `Cap. ${S.main.ch + 1} · ${esc(fmt(curCh().t))}` : 'Juego libre'}</small>${esc(t)}`;
+  const o = $('obj'); const t = objective(); o.hidden = !t; if (t) o.innerHTML = `${zoneName() ? `<small>📍 ${zoneName()}</small>` : ''}<small>${curCh() ? `Cap. ${S.main.ch + 1} · ${esc(fmt(curCh().t))}` : 'Juego libre'}</small>${esc(t)}`;
   const v = $('veh'), p = W.player; let vh = '';
   if (p.mode === 'car' && S.veh.car) { const f = S.veh.car.fuel / FUEL.tank; vh = `🚗 Bencina <div class="bar"><i style="width:${f * 100}%;background:${f < .2 ? '#ff5f5f' : '#38d39f'}"></i></div>${S.veh.car.fuel.toFixed(1)} L`; }
   else if (p.mode === 'scooter' && S.veh.rent) { const r = S.veh.rent, mins = Math.max(1, S.day * 1440 + S.min - r.t0); vh = `🛴 ${mins} min · ${Math.round(r.dist)} m<br><b>$${(mins * RENT.perMin + r.dist * RENT.perTile).toFixed(1)}</b>`; }

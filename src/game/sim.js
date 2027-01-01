@@ -97,7 +97,7 @@ export function updatePlayer(dt, ax, run) {
   const swimOK = p.mode === 'walk' && !!playerLook().swim; // con traje de baño se puede entrar al mar
   const inWater = tile === 'water' && p.mode === 'walk'; if (inWater) sp = 1.9;
   if (p.mode === 'walk' && !swimOK && W.map.beach && ax.m > .5 && W.t - (p.swimT || 0) > 4) { const fy = p.y + ax.y * .6, fx = p.x + ax.x * .6; if (m.g[gi(m, clamp(Math.floor(fx), 0, m.w - 1), clamp(Math.floor(fy), 0, m.h - 1))] === 'water') { p.swimT = W.t; toast('🩱 Ponte traje de baño en una caseta para nadar.'); } }
-  const pr = p.mode === 'car' ? .42 : p.mode === 'boat' ? .4 : .26, pm = p.mode === 'car' ? 'car' : p.mode === 'boat' ? 'boat' : swimOK ? 'swim' : null;
+  const pr = p.mode === 'car' ? .42 : p.mode === 'boat' ? .4 : .26, pm = p.mode === 'car' && CAR_OK.has(m.g[gi(m, clamp(Math.floor(p.x), 0, m.w - 1), clamp(Math.floor(p.y), 0, m.h - 1))]) ? 'car' : p.mode === 'boat' ? 'boat' : swimOK ? 'swim' : null;
   let hit = moveBody(m, p, p.vx, p.vy, dt, pr, pm);
   if (separate(m, p, pr, bodies(), pm)) hit = true;
   const moved = dist(ox, oy, p.x, p.y); p.speed = moved / Math.max(dt, 1e-4);

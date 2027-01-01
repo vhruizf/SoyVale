@@ -12,8 +12,11 @@ import os, struct, subprocess, sys, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 A = os.path.join(ROOT, 'android')
-code = int(sys.argv[1]) if len(sys.argv) > 1 else 4
-name = sys.argv[2] if len(sys.argv) > 2 else '3.0'
+# versión: por defecto se lee de src/version.js (la misma que muestra el juego)
+_vs = open(os.path.join(ROOT, 'src/version.js'), encoding='utf-8').read()
+import re as _re
+code = int(sys.argv[1]) if len(sys.argv) > 1 else int(_re.search(r"APP_CODE = (\d+)", _vs).group(1))
+name = sys.argv[2] if len(sys.argv) > 2 else _re.search(r"APP_VERSION = '([^']+)'", _vs).group(1)
 assert len(name) == 3, 'versionName debe tener 3 caracteres (ej. 2.0)'
 
 man = bytearray(open(os.path.join(A, 'prebuilt/AndroidManifest.xml'), 'rb').read())
@@ -32,7 +35,7 @@ man[i:i + 6] = name.encode('utf-16-le')
 
 out_dir = os.path.join(ROOT, 'dist')
 os.makedirs(out_dir, exist_ok=True)
-apk = os.path.join(out_dir, 'Soy_Vale.apk')
+apk = os.path.join(out_dir, f'Soy_Vale_{name}.apk')  # el nombre del archivo lleva la versión
 if os.path.exists(apk):
     os.remove(apk)
 with zipfile.ZipFile(apk, 'w', zipfile.ZIP_DEFLATED) as z:

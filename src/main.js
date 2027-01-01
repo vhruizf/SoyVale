@@ -1,4 +1,5 @@
 // Arranque: pantallas de inicio → partida → bucle de juego a 60 FPS.
+import { APP_VERSION } from './version.js';
 import { NET, host, join, leave as netLeave, wake as netWake } from './game/net.js';
 import { startFriends, wakeFriends, stopFriends } from './game/friends.js';
 import { $, clamp } from './core/util.js';
@@ -32,6 +33,7 @@ setPortraitResolver(name => {
 });
 setNameColor(name => COLORS[name] || (name === pc().name ? '#e05890' : '#7a4fd0'));
 
+{ const sp = document.querySelector('#loader .logo span'); if (sp) sp.insertAdjacentHTML('afterend', `<em class="ver">Versión ${APP_VERSION}</em>`); }
 let inGame = false;
 setPressHandler(b => { if (!inGame) return; if (b === 'a') interact(); else if (b === 'b') pressB(); else if (b === 'start') phoneMenu(); });
 window.onAppPause = () => { if (inGame) writeSave(); suspendAudio(); };

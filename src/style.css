@@ -197,3 +197,5 @@ body.arcade #c2{z-index:25}
 .net-q{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 #netpill{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:30;padding:5px 12px;font-size:13px;font-weight:700;border-radius:999px;white-space:nowrap;cursor:pointer;pointer-events:auto}
 body.ui-open #netpill{opacity:.5}
+.logo.sv .ver{display:block;font-style:normal;font-size:12px;font-weight:700;letter-spacing:1px;opacity:.75;margin-top:2px}
+.vline{text-align:center;font-size:11px;font-weight:700;color:#a070c0;letter-spacing:.5px;margin-bottom:4px}

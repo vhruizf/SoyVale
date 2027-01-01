@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../version.js';
 // Pantallas de inicio: sesión (Google o correo), partidas guardadas y elección de personaje.
 import { $, el, esc } from '../core/util.js';
 import { profiles, login, logout, removeProfile, currentProfile, slotInfo, deleteSlot, EMAIL_RE, importSave, setSlot } from '../core/state.js';
@@ -13,7 +14,7 @@ const BG = '<div class="scr-bg"><i></i><i></i><i></i><i></i><i></i></div>';
 export function loginScreen() {
   return new Promise(done => {
     clear(); const s = el('div', 'scr', box(), BG); const c = el('div', 'card', s);
-    c.innerHTML = `<div class="logo sv"><b>Soy Vale<i>☾</i></b><span>Luna Edition</span></div><h2>Inicia sesión para guardar tu progreso</h2>`;
+    c.innerHTML = `<div class="logo sv"><b>Soy Vale<i>☾</i></b><span>Luna Edition</span><em class="ver">Versión ${APP_VERSION}</em></div><h2>Inicia sesión para guardar tu progreso</h2>`;
     const finish = pr => { sfx('get'); popH(h); done(pr); };
     const gbox = el('div', 'gbox', c); const err = el('div', 'err', c);
     const showErr = m => { err.textContent = m; };
@@ -42,7 +43,7 @@ export function loginScreen() {
 export function slotScreen() {
   return new Promise(done => {
     clear(); const pr = currentProfile(); const s = el('div', 'scr', box(), BG); const c = el('div', 'card wide', s);
-    c.innerHTML = `<div class="who">${pr.picture ? `<img src="${esc(pr.picture)}" referrerpolicy="no-referrer">` : ''}<span>Hola, <b>${esc(pr.name)}</b></span><small>${esc(pr.email)}</small></div><h2>Elige una partida</h2>`;
+    c.innerHTML = `<div class="vline">Soy Vale · Luna Edition · Versión ${APP_VERSION}</div><div class="who">${pr.picture ? `<img src="${esc(pr.picture)}" referrerpolicy="no-referrer">` : ''}<span>Hola, <b>${esc(pr.name)}</b></span><small>${esc(pr.email)}</small></div><h2>Elige una partida</h2>`;
     const g = el('div', 'slots', c);
     let sel = 0; const items = [];
     for (let i = 0; i < 3; i++) {

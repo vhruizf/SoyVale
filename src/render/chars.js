@@ -83,13 +83,14 @@ export function makeHuman(L, opts = {}) {
     mesh(G.sph, mat(L.eye || '#5a3424', { r: .15 }), .034, .044, .02, 0, -.004, .012, e);
     mesh(G.sph, mat('#111111', { r: .1 }), .019, .025, .012, 0, -.004, .024, e);
     mesh(G.sph, mat('#ffffff', { e: '#ffffff', ei: .6 }), .011, .011, .008, -.012, .016, .032, e);
-    mesh(G.box, hairM, .06, .012, .01, 0, .075, .012, e).rotation.z = -s * .15;
+    mesh(G.box, L.brows ? mat(L.brows) : hairM, .064, L.thickBrows ? .02 : .012, .01, 0, L.thickBrows ? .078 : .075, .012, e).rotation.z = -s * (L.thickBrows ? .08 : .15);
     eyes.push(e);
   }
   for (const s of [-1, 1]) mesh(G.sph, mat('#ff9db0', { r: .9, t: 1, op: .55 }), .035, .02, .01, s * .11, -.06, .165, head);
   mesh(G.sph, mat(shade(L.skin || '#f5c9a6', -.08)), .018, .015, .015, 0, -.04, .19, head);
   const mouth = mesh(G.sph, mat('#9a2a40', { r: .5 }), .035, .012, .01, 0, -.1, .17, head);
-  if (L.beard) mesh(G.sph, mat(L.beard), .17, .12, .15, 0, -.08, .04, head);
+  if (L.beard) { const bm = mat(L.beard, { r: .9 }); mesh(G.sph, bm, .18, .1, .155, 0, -.135, .035, head); for (const s of [-1, 1]) mesh(G.sph, bm, .05, .09, .09, s * .165, -.07, .02, head); mesh(G.box, bm, .09, .022, .02, 0, -.072, .178, head); // barba completa hasta las patillas
+    if (L.beardGrey) mesh(G.sph, mat(L.beardGrey, { r: .9 }), .03, .05, .03, .01, -.21, .14, head); } // mechón canoso en la barbilla
   if (L.stache) mesh(G.cap, mat(L.stache), .016, .05, .016, 0, -.075, .185, head).rotation.z = Math.PI / 2;
   if (L.freckles) { const fm = mat(shade(L.skin || '#f5c9a6', -.28)); for (const s of [-1, 1]) for (const [a, b] of [[.08, -.04], [.105, -.05], [.09, -.065], [.12, -.035]]) mesh(G.sphLo, fm, .007, .007, .004, s * a, b, .183, head); }
   // pelo
@@ -101,6 +102,11 @@ export function makeHuman(L, opts = {}) {
   else if (st === 'buzz') { mesh(G.half, hairM, .207, .16, .197, 0, .05, -.005, head); }
   else if (st === 'mohawk') { mesh(G.half, mat(shade(L.hair || '#4a3020', -.3)), .205, .14, .195, 0, .05, 0, head); for (let i = 0; i < 5; i++) mesh(G.cone, hairM, .045, .14, .07, 0, .2 + Math.sin(i / 4 * Math.PI) * .03, .14 - i * .075, head).rotation.x = -.5 + i * .25; }
   else if (st === 'spiky') { mesh(G.half, hairM, .215, .17, .205, 0, .04, -.01, head); for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; const c = mesh(G.cone, hairM, .05, .13, .05, Math.cos(a) * .12, .2, Math.sin(a) * .11, head); c.rotation.set(Math.sin(a) * .6, 0, -Math.cos(a) * .6); } }
+  else if (st === 'longmid') { // pelo largo y liso con raya al medio, sin flequillo, hasta el pecho
+    mesh(G.half, hairM, .222, .19, .21, 0, .03, -.01, head);
+    mesh(G.box, skin, .008, .01, .12, 0, .22, .06, head); // raya al medio
+    for (const s of [-1, 1]) { mesh(G.sph, hairM, .06, .14, .13, s * .178, -.01, -.03, head); mesh(G.cap, hairM, .06, .26, .06, s * .16, -.26, .03, head); } // mechones largos adelante de los hombros
+    mesh(G.cap, hairM, .2, .3, .09, 0, -.24, -.12, head); }
   else if (st === 'lowpony') { // peinado de Vale: pelo liso tirado hacia atrás, raya al medio y cola baja
     mesh(G.half, hairM, .217, .19, .205, 0, .03, -.01, head);
     mesh(G.box, skin, .008, .01, .12, 0, .215, .06, head); // raya al medio
@@ -125,7 +131,7 @@ export function makeHuman(L, opts = {}) {
   if (L.band) mesh(G.torus, mat(L.band), .2, .2, .12, 0, .12, 0, head).rotation.x = Math.PI / 2 - .35;
   if (L.beanie) { mesh(G.half, mat(L.beanie, { r: .95 }), .228, .17, .218, 0, .08, 0, head); mesh(G.cyl, mat(shade(L.beanie, -.15), { r: .95 }), .228, .05, .218, 0, .09, 0, head); mesh(G.sphLo, mat('#ffffff', { r: 1 }), .05, .05, .05, 0, .27, 0, head); }
   if (L.phones) { const pm = mat(L.phones, { r: .3 }); mesh(G.torus, pm, .22, .22, .1, 0, .04, 0, head).rotation.y = Math.PI / 2; for (const s of [-1, 1]) mesh(G.cyl, pm, .06, .04, .06, s * .21, -.01, 0, head).rotation.z = Math.PI / 2; }
-  if (L.cap) { mesh(G.half, mat(L.cap), .225, .13, .215, 0, .08, 0, head); mesh(G.cyl, mat(L.cap), .14, .012, .1, 0, .09, .19, head); }
+  if (L.cap) { mesh(G.half, mat(L.cap), .225, .13, .215, 0, .08, 0, head); mesh(G.cyl, mat(L.capBrim || L.cap), .14, .012, .1, 0, .11, .19, head).rotation.x = -.15; if (L.capPatch) mesh(G.sph, mat(L.capPatch), .03, .022, .008, 0, .13, .205, head); }
   if (L.glasses) for (const s of [-1, 1]) mesh(G.torus, mat('#3c3c5a', { r: .3 }), .055, .055, .03, s * .075, 0, .19, head);
   if (L.earrings) for (const s of [-1, 1]) mesh(G.sph, mat('#ffd34d', { m: .8, r: .25 }), .015, .015, .015, s * .2, -.07, 0, head);
   if (L.hero) mesh(G.sph, mat('#ffffff'), .02, .02, .02, -.1, .18, .12, head);

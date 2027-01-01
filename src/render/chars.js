@@ -159,7 +159,20 @@ export function animate(o, t, st) {
   const sp = st.speed || 0, mode = st.mode || 'walk';
   if (r.animal) { const k = Math.sin(t * 12) * Math.min(1, sp * .6); r.legs.forEach((l, i) => l.rotation.x = (i % 3 === 0 ? 1 : -1) * k * .7); r.tail.rotation.z = Math.sin(t * 3) * .4; r.head.rotation.y = Math.sin(t * .7) * .3; r.body.position.y = sp > .1 ? Math.abs(Math.sin(t * 12)) * .02 : Math.sin(t * 2) * .005; return; }
   const ph = st.phase || 0; let k;
-  if (mode === 'skate' && sp > .1) { // patinaje: zancadas largas laterales
+  if (mode !== 'swim') { r.body.rotation.x = 0; r.head.rotation.x = 0; }
+  if (mode === 'swim') { // nado: crol al avanzar, flotar moviendo brazos y piernas al estar quieto
+    r.hips.rotation.z = 0; r.hips.position.y = .42;
+    if (sp > .2) {
+      const f = 5.5; k = t * f + ph; r.body.rotation.x = 1.35; r.body.position.y = .12 + Math.sin(k * 2) * .015; r.torso.rotation.x = 0;
+      r.arms[0].rotation.set(-k % (Math.PI * 2), 0, -.15); r.arms[1].rotation.set(-(k + Math.PI) % (Math.PI * 2), 0, .15); // brazadas alternadas
+      const kick = Math.sin(t * 16 + ph) * .35; r.legs[0].rotation.set(kick, 0, 0); r.legs[1].rotation.set(-kick, 0, 0); // patada
+      r.head.rotation.x = -1.05; r.torso.rotation.y = Math.sin(k) * .18; st.look = Math.max(0, Math.sin(k)) * .6; // gira la cabeza para respirar
+    } else {
+      const b = Math.sin(t * 2.6 + ph); r.body.rotation.x = .18; r.body.position.y = b * .03; r.torso.rotation.x = 0; r.torso.rotation.y = 0;
+      r.arms[0].rotation.set(-.3, 0, -1.2 - b * .35); r.arms[1].rotation.set(-.3, 0, 1.2 + b * .35); // brazos abiertos remando
+      r.legs[0].rotation.set(-.4 + Math.sin(t * 3 + ph) * .45, 0, 0); r.legs[1].rotation.set(-.4 - Math.sin(t * 3 + ph) * .45, 0, 0); r.head.rotation.x = -.15;
+    }
+  } else if (mode === 'skate' && sp > .1) { // patinaje: zancadas largas laterales
     k = Math.sin(t * 5 + ph); r.legs[0].rotation.set(0, 0, -.1 - Math.max(0, k) * .35); r.legs[1].rotation.set(0, 0, .1 + Math.max(0, -k) * .35);
     r.hips.rotation.z = k * .06; r.torso.rotation.x = .25; r.arms[0].rotation.set(-k * .5, 0, -.5); r.arms[1].rotation.set(k * .5, 0, .5); r.body.position.y = 0; r.hips.position.y = .4 + Math.abs(k) * .015;
   } else if ((mode === 'bike' || mode === 'scooter' || mode === 'car' || mode === 'sit') ) {

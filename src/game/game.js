@@ -1,5 +1,5 @@
 // Controlador del juego: mapas, puertas, conversaciones, misiones, tiendas, trabajos, vehículos, HUD y menú del teléfono.
-import { S, hour, has, hearts, writeSave, clock, DAYN, nightLevel, currentProfile, exportSave, logout } from '../core/state.js';
+import { S, hour, has, hearts, writeSave, clock, DAYN, nightLevel, currentProfile, exportSave, logout, slotInfo } from '../core/state.js';
 import { $, clamp, pick, dist, esc, wait, hash } from '../core/util.js';
 import { MAPS, gi, CAR_OK } from '../world/maps.js';
 import { setWorld, addActor, removeActor, E } from '../render/engine.js';
@@ -13,7 +13,8 @@ import { IT, SHOPS, SELLERS } from './items.js';
 import { ctlPrefs, saveCtl, editCtl, VIEW, setZoom } from './input.js';
 import { rhythmGame, orderGame, timingGame, mashGame, changeGame } from './mini.js';
 import { ARCADE, arcadeGame } from './arcade.js';
-import { mainLocked, NET, host, join, leave, online, netTick, sayNet, emoteNet, setShareSide, remoteNear } from './net.js';
+import { startFriends, stopFriends, FR, friends as onlineFriends, isFriend, isOn, onlineCount, addFriend, removeFriend, chatOf, sendMsg, readChat, sendInvite, askJoin, askNew, newOk, decline, lastSeen, myUid, setMeFn, unreadF } from './friends.js';
+import { forceSleepBoth, wake as netWake, wantSleep, send, isGuest, mainLocked, NET, host, join, leave, online, netTick, sayNet, emoteNet, setShareSide, remoteNear } from './net.js';
 import { ACTS, actById, dates, slotsFor, slotFree, whenTxt, fmtH as fmtHour, cleanup as cleanDates } from './dates.js';
 import { reply, TOPICS, typeText, chatFriends, pushMsg, unreadTotal, spontaneous, chatName } from './chat.js';
 
@@ -441,7 +442,7 @@ async function useOutdoor(o) {
 async function useFurn(f) {
   const k = f.k, id = W.map.id, e = f.e || {};
   switch (k) {
-    case 'bed': if (e.owner && e.owner !== S.pc && !(e.owner === 'papas' && (S.pc === 'mama' || S.pc === 'papa'))) { await say(null, `Es la cama de ${e.owner === 'papas' ? 'tus papás' : NAMES[e.owner] || 'alguien más'}.`); return; } if (hour() >= 18 || hour() < 6) await sleep(); else { const i = await ask(null, 'Todavía es de día. ¿Dormir una siesta? (2 horas)', ['Siesta', 'No']); if (i === 0) await transition(() => { S.min += 120; }, 'Zzz...', 600); } return;
+    case 'bed': if (e.owner && e.owner !== S.pc && !(e.owner === 'papas' && (S.pc === 'mama' || S.pc === 'papa'))) { await say(null, `Es la cama de ${e.owner === 'papas' ? 'tus papás' : NAMES[e.owner] || 'alguien más'}.`); return; } if (hour() >= 18 || hour() < 6) { if (online()) await sleepOnline(); else await sleep(); } else { const i = await ask(null, 'Todavía es de día. ¿Dormir una siesta? (2 horas)', ['Siesta', 'No']); if (i === 0) await transition(() => { if (!isGuest()) S.min += 120; S.needs.e = Math.min(100, S.needs.e + 25); }, 'Zzz...', 600); } return;
     case 'closet': { // clóset: cambiarse de ropa
       if (e.owner && e.owner !== S.pc && !(e.owner === 'papas' && (S.pc === 'mama' || S.pc === 'papa'))) { await say(null, `Es el clóset de ${e.owner === 'papas' ? 'tus papás' : NAMES[e.owner] || 'alguien más'}. Mejor no desordenarlo.`); return; }
       const list = outfitsFor(S.pc), cur = S.outfit[S.pc] || 0;
@@ -525,28 +526,37 @@ export function pressB() {
 }
 
 /* ---------- Tiempo y sueño ---------- */
-export async function sleep() {
+export async function sleep(day) {
   await transition(async () => {
-    S.day++; S.min = 7 * 60 + 30; S.talked = {}; S.gifted = {};
+    if (day) S.day = day; else S.day++; S.min = 7 * 60 + 30; S.talked = {}; S.gifted = {};
     for (const pl of S.plots) if (pl.s >= 0 && pl.w === S.day - 1) pl.s++;
     if (S.veh.rent) endRent(true);
     const home = pc().home, r = MAPS[home]; const sp = pc().spawn; enterMap(home, sp[0], sp[1], { quiet: 1 }); writeSave();
   }, `${DAYN[(S.day) % 7]} · Día ${S.day + 1}`, 1300);
   toast('💾 Partida guardada'); const f = festToday(); if (f) setTimeout(() => toast(`🎉 Hoy: ${f.n}${f.close.length ? ' (algunos locales cierran)' : ''}`), 1500);
 }
-let minAcc = 0;
+let minAcc = 0, lastH = -1;
 export function timeTick(dt) {
-  if (G.busy || H.length) return; minAcc += dt * 1.0; if (minAcc < 1) return; const add = Math.floor(minAcc); minAcc -= add; const ph = hour(); S.min += add;
+  // en línea la hora la lleva solo el anfitrión (y sigue corriendo aunque haya un menú abierto); el invitado la copia
+  const net = online(), guest = net && NET.role === 'guest';
+  if (!guest && (net || (!G.busy && !H.length))) { minAcc += dt; if (minAcc >= 1) { const a = Math.floor(minAcc); minAcc -= a; S.min += a; } }
+  if (lastH < 0) lastH = hour();
+  if (G.busy || H.length) return;
   if (S.veh.rent && S.money < 1) { toast('🛴 Saldo insuficiente: el scooter se bloqueó.'); endRent(true); }
-  if (S.min >= 26 * 60) { busy(async () => { await say(null, fmt('{N} se quedó dormid{a} de cansancio... ¡Mejor volver a casa más temprano!')); await sleep(); }); return; }
-  if (S.min >= 24 * 60 && ph < 24 && hour() >= 24) { }
-  if (hour() !== ph) { refreshNPCs(); spawnFollowers(); cleanDates(); if (hour() >= 8 && hour() <= 20 && Math.random() < .12) { const m = offerDate(); if (m) { sfx('bell2'); toast(`📱 ${chatName(m.id)}: ${m.t.slice(0, 70)}`); } } else if (hour() >= 8 && hour() <= 22 && Math.random() < .22) { const m = spontaneous(); if (m) { sfx('bell2'); toast(`📱 ${chatName(m.id)}: ${m.t.slice(0, 60)}`); } } }
+  if (S.min >= 26 * 60) { if (net) { if (!guest && !G.forceZ) { G.forceZ = 1; forceSleepBoth(); setTimeout(() => { G.forceZ = 0; }, 8000); } return; } busy(async () => { await say(null, fmt('{N} se quedó dormid{a} de cansancio... ¡Mejor volver a casa más temprano!')); await sleep(); }); return; }
+  if (hour() !== lastH) { lastH = hour(); refreshNPCs(); spawnFollowers(); cleanDates(); if (hour() >= 8 && hour() <= 20 && Math.random() < .12) { const m = offerDate(); if (m) { sfx('bell2'); toast(`📱 ${chatName(m.id)}: ${m.t.slice(0, 70)}`); } } else if (hour() >= 8 && hour() <= 22 && Math.random() < .22) { const m = spontaneous(); if (m) { sfx('bell2'); toast(`📱 ${chatName(m.id)}: ${m.t.slice(0, 60)}`); } } }
 }
 
 /* ---------- HUD ---------- */
 const zoneName = () => { const z = W.map?.zones, p = W.player; if (!z || !p) return ''; const q = z.find(r => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h); return q ? q.n : ''; };
+function netPill() { // indicador permanente del juego en línea
+  let el = $('netpill'); if (!el) { el = document.createElement('div'); el.id = 'netpill'; el.className = 'box'; document.body.appendChild(el); el.onclick = () => { if (!G.busy && !H.length) busy(onlineMenu); }; }
+  const st = NET.status, on = online(); let t = '';
+  if (on) t = `🟢 Conectado con ${esc(pn())}`; else if (st === 'reconnecting' || (st === 'connecting' && NET.role === 'guest')) t = '🟠 Reconectando...'; else if (st === 'waiting') t = NET.remote ? `🟠 Esperando a ${esc(pn())}...` : `🟡 Código: <b>${NET.code}</b>`; else if (st === 'lost') t = '🔴 Desconectado · toca para reconectar';
+  el.hidden = !t || !document.body.classList.contains('ingame'); el.innerHTML = t;
+}
 export function hud() {
-  if (!W.player) return; const h = $('hud'); h.hidden = false;
+  netPill(); if (!W.player) return; const h = $('hud'); h.hidden = false;
   const hh = S.min / 60 % 24, ico = hh >= 6 && hh < 19 ? '☀️' : '🌙';
   h.innerHTML = `<div class="row"><b>${ico} ${clock().replace(/^(\d+)/, m => String(+m % 24))}</b><span>${DAYN[(S.day - 1) % 7]} · Día ${S.day}</span></div><div class="row"><b>💰 $${Math.floor(S.money)}</b><span>⭐ ${S.stars}</span></div>`;
   const o = $('obj'); const t = objective(); o.hidden = !t; if (t) o.innerHTML = `${zoneName() ? `<small>📍 ${zoneName()}</small>` : ''}<small>${curCh() ? `Cap. ${S.main.ch + 1} · ${esc(fmt(curCh().t))}` : 'Juego libre'}</small>${esc(t)}`;
@@ -575,52 +585,130 @@ function cansTick() { const p = W.player; for (const c of W.cans) { if (!c.got &
 
 export function gameTick(dt) {
   W.t += dt; W.frame++;
-  checkWarps(); checkEdges(); questTick(dt); jobTick(); cansTick(); timeTick(dt); if (W.frame % 20 === 0) datesTick(); netTick(dt); if (W.frame % 15 === 0) lockTick();
+  checkWarps(); checkEdges(); questTick(dt); jobTick(); cansTick(); timeTick(dt); if (W.frame % 20 === 0) datesTick(); netTick(dt); if (W.frame % 15 === 0) { lockTick(); friendsTick(); }
   if (W.frame % 15 === 0) { hud(); }
   if (W.frame % 6 === 0) hintTick();
 }
 
 /* ---------- Menú del teléfono ---------- */
 /* ---------- Jugar en línea ---------- */
-const ERRS = { 'peer-unavailable': 'No se encontró esa partida. Revisa el código y que tu amigo tenga el juego abierto.', timeout: 'No se pudo conectar (tiempo agotado). Prueben los dos con Wi-Fi o datos y vuelvan a intentarlo.', network: 'Sin conexión a internet.', 'server-error': 'El servidor de conexión no responde. Intenta en un rato.', full: 'Esa partida ya tiene 2 jugadores.', code: 'El código tiene 6 letras o números.', 'browser-incompatible': 'Este teléfono no permite juego en línea.' };
+const ERRS = { 'peer-unavailable': 'No se encontró esa partida. Revisa el código y que tu amigo tenga el juego abierto.', timeout: 'No se pudo conectar (tiempo agotado). Prueben los dos con Wi-Fi o datos y vuelvan a intentarlo.', network: 'Sin conexión a internet.', 'server-error': 'El servidor de conexión no responde. Intenta en un rato.', full: 'Esa partida ya tiene 2 jugadores.', code: 'El código tiene 6 letras o números.', 'browser-incompatible': 'Este teléfono no permite juego en línea.', 'unavailable-id': 'Ese código todavía está en uso. Espera unos segundos.' };
+const pn = () => NET.remote?.who?.name || 'Tu amigo';
 NET.onEvent = (type, d) => {
-  if (type === 'joined') { sfx('bell2'); banner(`🌐 ¡${d.name} se unió!`); toast(NET.role === 'host' ? `🌐 ${d.name} está jugando contigo` : `🌐 Te uniste a la partida de ${d.name}`); refreshNPCs(); }
-  else if (type === 'left') { toast('🌐 Tu amigo se desconectó.'); refreshNPCs(); }
-  else if (type === 'say') { sfx('blip'); toast(`🌐 ${NET.remote?.who?.name || 'Amigo'}: ${d}`); }
+  if (type === 'joined') { sfx('bell2'); banner(`🌐 ¡${d.name} se unió!`); toast(NET.role === 'host' ? `🌐 ${d.name} está jugando contigo` : `🌐 Te uniste a la partida de ${d.name}`); refreshNPCs(); if (d.uid && !isFriend(d.uid)) setTimeout(() => toast(`⭐ Puedes agregar a ${d.name} como amigo online en 📱 → 🌐`), 3000); }
+  else if (type === 'rejoined') { sfx('bell2'); toast(`🟢 ¡Reconectado con ${d.name}!`); refreshNPCs(); }
+  else if (type === 'drop') { toast(NET.role === 'guest' ? '🟠 Se cortó la conexión. Reconectando...' : `🟠 Se cortó la conexión con ${pn()}. Esperando que vuelva...`); refreshNPCs(); }
+  else if (type === 'lost') { sfx('bell2'); toast('🔴 No se pudo reconectar. Prueba en 📱 → 🌐 → Reconectar.'); refreshNPCs(); }
+  else if (type === 'bye') { sfx('bell2'); toast(`🌐 ${d || 'Tu amigo'} salió de la partida.`); refreshNPCs(); }
+  else if (type === 'say') { sfx('blip'); toast(`🌐 ${pn()}: ${d}`); }
   else if (type === 'emote') sfx('blip');
-  else if (type === 'partnerStep') { if (!mainLocked() && online()) toast(`🌐 ${NET.remote?.who?.name || 'Tu amigo'} completó una etapa`); }
+  else if (type === 'partnerStep') { if (!mainLocked() && online()) toast(`🌐 ${pn()} completó una etapa`); }
   else if (type === 'who') refreshNPCs();
+  else if (type === 'newday') { refreshNPCs(); hud(); }
+  else if (type === 'zzz') { if (d && !NET.sleepMe) { sfx('bell2'); banner(`😴 ${pn()} se fue a dormir`); toast(`😴 ${pn()} se fue a dormir. ¿Vas tú también? Busca tu cama.`); } else if (!d && NET.sleepMe) toast(`${pn()} se levantó.`); }
+  else if (type === 'sleepNow') onSleepNow(d);
+  else if (type === 'fadd') busy(async () => { const i = await ask(null, `🌐 ${d.who.name} quiere agregarte como amig${pc().fem ? 'a' : 'o'} online. ¿Aceptar?`, ['¡Sí!', 'No']); if (i === 0) { addFriend(d.who); send({ t: 'faddok', who: meWho() }); toast(`⭐ ${d.who.name} ahora es tu amigo online`); } });
+  else if (type === 'faddok') { addFriend(d.who); sfx('get'); toast(`⭐ ${d.who.name} ahora es tu amigo online`); }
+  else if (type === 'status') hud();
   else if (type === 'error') toast('🌐 ' + (ERRS[d] || 'Error de conexión: ' + d));
 };
-async function onlineMenu() {
-  if (!online() && NET.status !== 'waiting') {
-    const i = await choose([{ label: '🏠 Crear partida en línea', sub: 'Comparte un código con un amigo' }, { label: '🔑 Unirme con un código' }, { label: 'Volver' }], { cancel: 2, pos: 'menu', title: '🌐 Jugar en línea' });
-    if (i === 0) { toast('🌐 Creando partida...'); try { await host(); } catch { return; } }
-    else if (i === 1) {
-      let code = null; await panel('<h3>🔑 Unirme a una partida</h3><p>Escribe el código de 6 letras que aparece en el teléfono de tu amigo.</p><div class="chatin"><input class="netcode" maxlength="6" placeholder="ABC123" style="text-transform:uppercase;letter-spacing:6px;font-size:24px;text-align:center"><button class="btn pink">Unirme</button></div>', (p, done) => { const inp = p.querySelector('input'), b = p.querySelector('.chatin button'); const go = () => { code = inp.value; done(); }; b.onclick = go; inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') go(); }; setTimeout(() => inp.focus(), 100); });
-      if (!code) return; toast('🌐 Conectando...'); try { await join(code); } catch (e) { if (e && e.message === 'code') toast('🌐 ' + ERRS.code); return; }
-      return;
-    } else return;
+const meWho = () => ({ uid: myUid(), name: pc().short || pc().name, pc: S.pc });
+setMeFn(() => ({ name: pc().short || pc().name, pc: S.pc }));
+// ---- amigos online: eventos ----
+const queue = []; // invitaciones que llegan mientras hay un menú abierto
+function later(f) { if (!G.busy && !H.length) busy(f); else { queue.push(f); } }
+export function friendsTick() { if (queue.length && !G.busy && !H.length) busy(queue.shift()); }
+FR.onEvent = (type, d) => {
+  if (type === 'online') { if (d && W.player) toast(`🟢 ${d.name} se conectó`); hud(); }
+  else if (type === 'msg') { sfx('bell2'); toast(`💬 ${d.f.name}: ${String(d.text).slice(0, 60)}`); }
+  else if (type === 'invite') {
+    if (d.auto) { toast(`🌐 ${d.f.name} aceptó. Uniéndote...`); return acceptInvite(d); }
+    sfx('bell2'); later(async () => { const i = await ask(null, d.fresh ? `🆕 ${d.f.name} creó una partida NUEVA para los dos. ¿Unirte? (se usará un espacio libre)` : `📨 ${d.f.name} te invita a jugar en su partida. ¿Unirte?`, ['¡Vamos!', 'Ahora no']); if (i === 0) await acceptInvite(d); else decline(d.f.uid, 'no'); });
   }
-  // partida activa
-  const r = NET.remote?.who;
-  await panel(`<h3>🌐 Jugar en línea</h3>${NET.role === 'host' ? `<p>Código de tu partida:</p><div class="netbig">${NET.code}</div><p class="tip">Tu amigo abre Soy Vale → 📱 → 🌐 Jugar en línea → Unirme, y escribe este código.</p>` : ''}
-    <p>${r ? `Jugando con <b>${esc(r.name)}</b> ${NET.role === 'host' ? '(en tu partida)' : '(en su partida)'}` : 'Esperando a que alguien se una...'}</p>
-    <p>📖 Cada uno hace sus misiones y gana sus premios. Si uno termina una etapa primero, espera al otro.</p>
+  else if (type === 'askjoin') { sfx('bell2'); later(async () => { const i = await ask(null, `🙋 ${d.f.name} quiere unirse a tu partida. ¿Aceptar?`, ['Sí', 'No']); if (i !== 0) { decline(d.f.uid, 'no'); return; } if (online() && NET.role === 'guest') { toast('Estás en la partida de otra persona.'); decline(d.f.uid, 'busy'); return; } if (online() && NET.remote?.who?.uid !== d.f.uid) { decline(d.f.uid, 'full'); toast('Tu partida ya tiene 2 jugadores.'); return; } const code = await ensureHost(); if (code) sendInvite(d.f.uid, code, { auto: 1 }); }); }
+  else if (type === 'newreq') { sfx('bell2'); later(async () => { const i = await ask(null, `🆕 ${d.f.name} quiere empezar una partida NUEVA con tu personaje actual. Tus otras partidas no se tocan. ¿Aceptar?`, ['¡Sí!', 'No']); if (i !== 0) { decline(d.f.uid, 'no'); return; } if (freeSlot() < 0) { decline(d.f.uid, 'slots'); await say(null, 'No tienes espacios libres para una partida nueva (máximo 3). Borra una desde la pantalla de inicio.'); return; } newOk(d.f.uid); toast('⏳ Esperando que tu amigo cree la partida...'); }); }
+  else if (type === 'newok') later(async () => { if (freeSlot() < 0) { toast('No tienes espacios libres.'); return; } toast('🆕 Creando la partida nueva...'); await G.newGame(); const code = await ensureHost(); if (code) sendInvite(d.f.uid, code, { fresh: 1 }); });
+  else if (type === 'declined') toast(d.why === 'slots' ? `${d.f.name} no tiene espacios libres para una partida nueva.` : d.why === 'full' || d.why === 'busy' ? `${d.f.name} ya está jugando con otra persona.` : `${d.f.name} dijo que ahora no.`);
+};
+const freeSlot = () => { for (let i = 0; i < 3; i++) if (!slotInfo(i)) return i; return -1; };
+async function ensureHost() { if (NET.role === 'host' && (NET.status === 'waiting' || online())) return NET.code; try { toast('🌐 Creando partida en línea...'); return await host(); } catch { return null; } }
+async function acceptInvite(d) {
+  if (online() || NET.role) leave(true);
+  if (d.fresh) { if (freeSlot() < 0) { toast('No tienes espacios libres.'); return; } await G.newGame(); }
+  toast('🌐 Conectando...'); try { await join(d.code); } catch { /* el error ya se muestra */ }
+}
+// ---- dormir en línea ----
+let sleepPanelDone = null;
+async function sleepOnline() {
+  wantSleep(true); if (!NET.sleepMe) return; // ya pasaron al día siguiente
+  await panel(`<h3>😴 A dormir</h3><p>Esperando a que <b>${esc(pn())}</b> también se vaya a dormir...</p><p class="tip">El día cambia para los dos cuando ambos estén en la cama. Cierra para levantarte.</p>`, (p, done) => { sleepPanelDone = done; });
+  sleepPanelDone = null; if (NET.sleepMe) { wantSleep(false); toast('Te levantaste.'); }
+}
+function onSleepNow(d) {
+  NET.sleepMe = false; if (sleepPanelDone) { const f = sleepPanelDone; sleepPanelDone = null; f(); }
+  const go = async () => { if (d.force) await say(null, fmt('Ya es muy tarde... {N} y su amig@ se quedaron dormidos.').replace('@', pc().fem ? 'a' : 'o')); await sleep(d.day); };
+  setTimeout(() => { if (G.busy) { const w = setInterval(() => { if (!G.busy) { clearInterval(w); busy(go); } }, 200); } else busy(go); }, 300);
+}
+// ---- menú en línea ----
+async function onlineMenu() {
+  const last = S.flags.netLast;
+  if (!online() && !['waiting', 'reconnecting', 'connecting'].includes(NET.status)) {
+    const opts = [{ label: `👥 Amigos online`, sub: `${onlineCount()} conectado${onlineCount() === 1 ? '' : 's'} · ${onlineFriends().length} en total`, f: friendsMenu }, { label: '🏠 Crear partida en línea', sub: 'Comparte un código', f: async () => { await ensureHost(); } }, { label: '🔑 Unirme con un código', f: joinByCode }];
+    if (last?.code) opts.push({ label: `🔁 Reconectar${last.name ? ' con ' + last.name : ''}`, sub: `Código ${last.code}`, f: async () => { toast('🌐 Reconectando...'); try { if (last.role === 'host') await host(last.code); else await join(last.code); } catch { /* */ } } });
+    opts.push({ label: 'Volver' });
+    const i = await choose(opts, { cancel: opts.length - 1, pos: 'menu', title: '🌐 Jugar en línea' }); if (opts[i].f) await opts[i].f(); return;
+  }
+  const r = NET.remote?.who, st = NET.status;
+  await panel(`<h3>🌐 Jugar en línea</h3>${NET.role === 'host' ? `<p>Código de tu partida:</p><div class="netbig">${NET.code}</div><p class="tip">Tu amigo abre 📱 → 🌐 → Unirme con un código. Si ya son amigos online, invítalo desde 👥.</p>` : ''}
+    <p>${online() && r ? `🟢 Jugando con <b>${esc(r.name)}</b> ${NET.role === 'host' ? '(en tu partida)' : '(en su partida)'}` : st === 'reconnecting' ? '🟠 Reconectando...' : '🟡 Esperando a que alguien se una...'}</p>
+    <p>📖 Cada uno hace sus misiones y gana sus premios. Si uno termina una etapa primero, espera al otro. La hora del juego es la misma para los dos.</p>
     <div class="quick net-q"></div><div class="chatin"><input maxlength="120" placeholder="Mensaje para tu amigo..."><button class="btn pink">➤</button></div>`, (p, done) => {
     const q = p.querySelector('.quick'), inp = p.querySelector('input'), sb = p.querySelector('.chatin button');
     const sendT = () => { const t = inp.value.trim(); if (!t) return; sayNet(t); inp.value = ''; toast('🌐 Enviado'); }; sb.onclick = sendT; inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') sendT(); };
     const add = (txt, f, cls = 'ghost') => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = txt; b.onclick = f; q.appendChild(b); return b; };
     for (const e of ['👋', '😂', '❤️', '🛼', '⭐', '📍 ¡Ven aquí!']) add(e, () => { emoteNet(e); toast('🌐 ' + e); });
+    if (online() && r?.uid && !isFriend(r.uid)) add(`⭐ Agregar a ${r.name} como amigo online`, () => { send({ t: 'fadd', who: meWho() }); toast(`⭐ Solicitud enviada a ${r.name}`); }, 'pink');
     if (NET.role === 'host') { const b = add(`🗺️ Misiones secundarias: ${NET.shareSide ? 'juntos' : 'separados'}`, () => { setShareSide(!NET.shareSide); b.textContent = `🗺️ Misiones secundarias: ${NET.shareSide ? 'juntos' : 'separados'}`; }, 'pink'); }
     else add(`🗺️ Misiones secundarias: ${NET.shareSide ? 'juntos' : 'separados'} (lo elige el anfitrión)`, () => { });
-    add('🔌 Desconectar', () => { leave(); toast('🌐 Desconectado'); refreshNPCs(); done(); }, 'ghost');
+    add('👥 Amigos online', () => { done(); setTimeout(() => busy(friendsMenu), 100); });
+    add('🔌 Salir de la partida en línea', () => { leave(true); toast('🌐 Saliste de la partida en línea'); refreshNPCs(); done(); }, 'ghost');
+  });
+}
+async function joinByCode() {
+  let code = null; await panel('<h3>🔑 Unirme a una partida</h3><p>Escribe el código de 6 letras que aparece en el teléfono de tu amigo.</p><div class="chatin"><input class="netcode" maxlength="6" placeholder="ABC123" style="text-transform:uppercase;letter-spacing:6px;font-size:24px;text-align:center"><button class="btn pink">Unirme</button></div>', (p, done) => { const inp = p.querySelector('input'), b = p.querySelector('.chatin button'); const go = () => { code = inp.value; done(); }; b.onclick = go; inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') go(); }; setTimeout(() => inp.focus(), 100); });
+  if (!code) return; toast('🌐 Conectando...'); try { await join(code); } catch (e) { if (e && e.message === 'code') toast('🌐 ' + ERRS.code); }
+}
+async function friendsMenu() {
+  for (; ;) {
+    const fs = [...onlineFriends()].sort((a, b) => (isOn(b.uid) - isOn(a.uid)) || (b.last || 0) - (a.last || 0));
+    if (!fs.length) { await panel('<h3>👥 Amigos online</h3><p>Todavía no tienes amigos online.</p><p class="tip">Juega una partida en línea con alguien (con un código) y luego, en 📱 → 🌐, toca <b>⭐ Agregar como amigo online</b>.</p>'); return; }
+    const i = await choose([...fs.map(f => ({ label: `${isOn(f.uid) ? '🟢' : '⚪'} ${f.name}${f.unread ? ` 🔴${f.unread}` : ''}`, sub: `${PCS[f.pc]?.short || ''} · ${lastSeen(f)}` })), { label: 'Volver' }], { cancel: fs.length, pos: 'menu', title: `👥 Amigos online (${onlineCount()} conectados)` });
+    if (i >= fs.length) return; await friendActions(fs[i]);
+  }
+}
+async function friendActions(f) {
+  const on = isOn(f.uid), opts = [{ label: '💬 Mensajes', f: () => friendChat(f) }];
+  if (on) opts.push({ label: '📨 Invitar a mi partida', f: async () => { if (online() && NET.role === 'guest') { toast('Estás en la partida de otra persona. Sal primero.'); return; } const code = await ensureHost(); if (code && sendInvite(f.uid, code)) toast(`📨 Invitación enviada a ${f.name}`); } },
+    { label: '🙋 Pedir unirme a su partida', f: async () => { if (askJoin(f.uid)) toast(`🙋 Le preguntaste a ${f.name}...`); } },
+    { label: '🆕 Crear partida nueva juntos', sub: 'Empiezan la historia desde cero', f: async () => { if (freeSlot() < 0) { await say(null, 'No tienes espacios libres para una partida nueva (máximo 3).'); return; } if (askNew(f.uid)) toast(`🆕 Le preguntaste a ${f.name}...`); } });
+  else opts.push({ label: '⚪ Desconectado', sub: 'Puedes dejarle mensajes: le llegan cuando abra el juego', f: null });
+  opts.push({ label: '🗑️ Quitar de amigos', f: async () => { const j = await ask(null, `¿Quitar a ${f.name} de tus amigos online?`, ['Quitar', 'No']); if (j === 0) removeFriend(f.uid); } }, { label: 'Volver' });
+  const i = await choose(opts, { cancel: opts.length - 1, pos: 'menu', title: `${on ? '🟢' : '⚪'} ${f.name}` }); if (opts[i].f) await opts[i].f();
+}
+async function friendChat(f) {
+  readChat(f.uid);
+  await panel(`<h3>💬 ${esc(f.name)} <small>${isOn(f.uid) ? '🟢 conectado' : '⚪ desconectado'}</small></h3><div class="chatlog"></div><div class="chatin"><input maxlength="200" placeholder="Escribe un mensaje..."><button class="btn pink">➤</button></div>`, p => {
+    const logEl = p.querySelector('.chatlog'), inp = p.querySelector('input'), btn = p.querySelector('.chatin button');
+    const render = () => { logEl.innerHTML = chatOf(f.uid).map(m => `<div class="msg ${m.me ? 'me' : ''}">${esc(m.t)}${m.me && m.pend ? ' <small>🕓</small>' : ''}</div>`).join('') || '<p class="tip">Escríbele algo 😊</p>'; logEl.scrollTop = logEl.scrollHeight; readChat(f.uid); };
+    const go = () => { const t = inp.value.trim(); if (!t) return; sendMsg(f.uid, t); inp.value = ''; sfx('blip'); render(); };
+    btn.onclick = go; inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') go(); };
+    const iv = setInterval(() => { if (!p.isConnected) { clearInterval(iv); return; } render(); }, 1000); render();
   });
 }
 async function remoteTalk(r) {
   const opts = ['👋 ¡Hola!', '🛼 ¡Patinemos!', '📍 ¡Sígueme!', '❤️ ¡Eres genial!', '😂 ¡Jajaja!', '💬 Escribir...'];
   const i = await choose([...opts.map(l => ({ label: l })), { label: 'Cancelar' }], { cancel: opts.length, title: `🌐 ${r.who?.name || 'Amigo'}` }); if (i >= opts.length) return;
-  if (i === opts.length - 1) { await onlineMenu(); return; } sayNet(opts[i]); NET.selfBub = opts[i]; toast('🌐 ' + opts[i]);
+  if (i === opts.length - 1) { await onlineMenu(); return; } sayNet(opts[i]); toast('🌐 ' + opts[i]);
 }
 export async function phoneMenu() {
   if (G.busy || H.length) return;
@@ -629,7 +717,7 @@ export async function phoneMenu() {
     const opts = [{ label: '📌 Misiones', f: missionsPanel }, { label: '🗺️ Mapa', f: mapPanel }, { label: '🎒 Mochila', f: bagPanel }, { label: '💞 Amigos', f: friendsPanel }, { label: '🚦 Vehículos', f: vehPanel }];
     if (has('camara')) opts.push({ label: '📷 Tomar foto', f: photo });
     opts.splice(1, 0, { label: `💬 Mensajes${unreadTotal() ? ` (${unreadTotal()})` : ''}`, f: messagesMenu });
-    opts.splice(2, 0, { label: online() ? `🌐 En línea · ${NET.remote?.who?.name || ''}` : NET.status === 'waiting' ? `🌐 Código: ${NET.code}` : '🌐 Jugar en línea', f: onlineMenu });
+    opts.splice(2, 0, { label: (online() ? `🌐 En línea · ${NET.remote?.who?.name || ''}` : NET.status === 'waiting' ? `🌐 Código: ${NET.code}` : NET.status === 'reconnecting' ? '🌐 Reconectando...' : '🌐 Jugar en línea') + (onlineCount() ? ` · 👥${onlineCount()}` : '') + (unreadF() ? ` 🔴${unreadF()}` : ''), f: onlineMenu });
     opts.push({ label: '💾 Guardar', f: async () => { writeSave(); toast('💾 Partida guardada en este teléfono'); } }, { label: '⚙️ Opciones', f: optionsMenu }, { label: '🚪 Volver al inicio', f: quitMenu }, { label: 'Cerrar' });
     const i = await choose(opts, { pos: 'menu', cancel: opts.length - 1, title: `📱 ${pc().name}` });
     if (opts[i].f) await opts[i].f();
@@ -765,3 +853,5 @@ async function controlsMenu() {
 export function applyQuality() { const q = S.quality ?? 2; E.forceNoFx = q === 0; E.maxScaleQ = [1.25, 1.75, 2.5][q]; E.tiltOn = q === 2; if (E.bloom) E.bloom.enabled = q > 0; if (E.r) { E.r.shadowMap.enabled = q > 0; E.scale = Math.min(E.scale, Math.max(E.minScale || 1, E.maxScaleQ)); } }
 async function quitMenu() { const i = await ask(null, '¿Guardar y volver a la pantalla de inicio?', ['Sí', 'No']); if (i === 0) { writeSave(); G.onQuit && G.onQuit(); } }
 void SIDE; void COLORS; void CAR_OK; void hash; void wait; void currentProfile; void logout; void nightLevel; void pushH; void popH; void CHAPTERS; void NPCS;
+// ganchos para pruebas automáticas (no se usan en el juego)
+export const TESTS = { sleepOnlineTest: () => busy(sleepOnline), netSend: d => send(d), meWho, friendsList: () => onlineFriends(), friendOn: u => isOn(u), friendMsg: (u, t) => sendMsg(u, t), friendChat: u => chatOf(u), inviteFriendTest: async () => { const f = onlineFriends()[0]; const code = await ensureHost(); sendInvite(f.uid, code); }, netLeave: x => leave(x), friendsOff: () => stopFriends(), friendsOn: () => startFriends(), askNewTest: () => askNew(onlineFriends()[0].uid), slots: () => [0, 1, 2].map(i => slotInfo(i) && slotInfo(i).ch) };

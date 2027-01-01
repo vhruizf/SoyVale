@@ -112,13 +112,21 @@ export function updatePlayer(dt, ax, run) {
   S.x = p.x; S.y = p.y; S.dir = p.dir;
   // malla
   const o = p.o; o.position.set(p.x, 0, p.y); o.rotation.y = p.dir;
-  if (inWater) o.position.y = -.5 + Math.sin(W.t * 3) * .04; // nadando
+  if (inWater) { o.position.y = (moved > .002 ? -.2 : -.55) + Math.sin(W.t * 3) * .04; ripples(p, moved > .002); } // nadando
+  else if (W.rip) W.rip.forEach(r => { r.m.visible = false; });
   if (W.pv) { W.pv.position.set(p.x, 0, p.y); W.pv.rotation.y = p.dir; spinWheels(W.pv, moved * 4); if (p.mode !== 'car') { o.position.y = p.mode === 'bike' ? .3 : p.mode === 'boat' ? -.12 : .12; }
     if (p.mode === 'boat') { const b = Math.sin(W.t * 2.2) * .05; W.pv.position.y = b; o.position.y += b; W.pv.rotation.z = Math.sin(W.t * 1.7) * .05; } }
   if (W.ride) { // arriba de un juego del parque: el personaje va sentado en la cabina / carro / caballito
     const r = W.ride; r.obj.getWorldPosition(_rv); o.position.set(_rv.x, _rv.y + r.dy, _rv.z); const q = new THREE.Quaternion(); r.obj.getWorldQuaternion(q); o.quaternion.copy(q); if (r.flat) o.rotation.set(0, o.rotation.y, 0);
     animate(o, W.t, { speed: 0, mode: 'bike' }); return; }
-  animate(o, W.t, { speed: p.speed, mode: p.mode === 'walk' ? (run ? 'run' : 'walk') : p.mode, talk: W.talking === 'player' });
+  animate(o, W.t, { speed: p.speed, mode: inWater ? 'swim' : p.mode === 'walk' ? (run ? 'run' : 'walk') : p.mode, talk: W.talking === 'player' });
+}
+// ondas en el agua alrededor de quien nada (más seguidas y alargadas al avanzar)
+const ripGeo = new THREE.RingGeometry(.7, 1, 32), ripMat = () => new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false });
+function ripples(p, moving) {
+  if (!W.rip) W.rip = Array.from({ length: 7 }, () => { const m = new THREE.Mesh(ripGeo, ripMat()); m.rotation.x = -Math.PI / 2; m.renderOrder = 3; return { m, a: 1, x: 0, y: 0 }; });
+  W.ripT = (W.ripT || 0) - 1 / 60; if (W.ripT <= 0) { W.ripT = moving ? .22 : .7; const r = W.rip.find(q => q.a >= 1) || W.rip[0]; r.a = 0; r.x = p.x - Math.sin(p.dir) * (moving ? .35 : 0); r.y = p.y - Math.cos(p.dir) * (moving ? .35 : 0); r.dir = p.dir; r.mv = moving; }
+  for (const r of W.rip) { if (!r.m.parent) addActor(r.m); if (r.a >= 1) { r.m.visible = false; continue; } r.a = Math.min(1, r.a + (r.mv ? .022 : .012)); const sc = .25 + r.a * (r.mv ? 1.1 : 1.4); r.m.visible = true; r.m.position.set(r.x, .03, r.y); r.m.scale.set(sc * (r.mv ? .7 : 1), sc, 1); r.m.rotation.z = r.dir || 0; r.m.material.opacity = (1 - r.a) * .55; }
 }
 const _rv = new THREE.Vector3();
 // punto frente al jugador (para interactuar)

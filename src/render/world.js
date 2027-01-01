@@ -76,8 +76,14 @@ function buildOutdoor(m, group, lamps, anim, neon, glow, lampMat, env) {
   if (water.length) {
     const wm = new THREE.MeshStandardMaterial({ color: '#1f8fd0', roughness: .06, metalness: .15, envMapIntensity: 1.6, transparent: true, opacity: .9 });
     const wg = new THREE.PlaneGeometry(1, 1, 2, 2); const im = inst(group, wg, wm, water, { cast: false });
-    wm.onBeforeCompile = sh => { sh.uniforms.uT = { value: 0 }; wm.userData.sh = sh; sh.vertexShader = 'uniform float uT;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 wp=instanceMatrix*vec4(position,1.);transformed.z+=sin(wp.x*1.7+uT*1.6)*.025+cos(wp.z*1.3+uT*1.2)*.025;'); sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n'); };
+    wm.onBeforeCompile = sh => { sh.uniforms.uT = { value: 0 }; wm.userData.sh = sh; sh.vertexShader = 'uniform float uT;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 wp=instanceMatrix*vec4(position,1.);transformed.z+=sin(wp.x*1.7+uT*1.6)*.02+cos(wp.z*1.3+uT*1.2)*.02+sin((wp.x+wp.z)*.6+uT*.9)*.012;'); sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n'); };
     anim.push(t => { if (wm.userData.sh) wm.userData.sh.uniforms.uT.value = t; }); void im;
+    // olas de espuma que llegan a la orilla y se retiran
+    const shore = []; for (let j = 1; j < m.h; j++) for (let i = 0; i < m.w; i++) if (m.g[gi(m, i, j)] === 'water' && m.g[gi(m, i, j - 1)] !== 'water' && m.g[gi(m, i, j - 1)] !== 'plank') shore.push(M(i + .5, 0, j + .5, 1.02, .28, 1, 0, -Math.PI / 2));
+    if (shore.length) for (let w = 0; w < 2; w++) {
+      const fm = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false }); const fim = inst(group, new THREE.PlaneGeometry(1, 1), fm, shore, { cast: false }); fim.renderOrder = 2;
+      anim.push(t => { const ph = (t * .22 + w * .5) % 1; fim.position.set(0, .03, .75 - ph * 1.15); fim.scale.set(1, 1, 1); fm.opacity = Math.sin(ph * Math.PI) * .55 * (ph < .7 ? 1 : (1 - ph) / .3); });
+    }
     if (m.beach) { const sea = new THREE.Mesh(new THREE.PlaneGeometry(m.w + 160, 80), wm.clone()); sea.material.onBeforeCompile = () => { }; sea.rotation.x = -Math.PI / 2; sea.position.set(m.w / 2, -.07, m.h + 40); group.add(sea); }
   }
   // bordillos en relieve

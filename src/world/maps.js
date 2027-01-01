@@ -198,11 +198,11 @@ function buildRooms() {
       // pieza de Víctor
       ['bed', 17, 1, 1, 2, { c: '#5890d8', owner: 'victor' }], ['closet', 21, 1, 1, 1, { owner: 'victor', c: '#c8d8f0' }], ['tv', 19, 1, 2, 1], ['poster', 18, 0, 1, 1], ['desk', 19, 4, 2, 1], ['rug', 17, 3, 3, 2, { c: '#5a7ac0' }],
       // cocina
-      ['fridge', 0, 7], ['stove', 1, 7], ['kcounter', 2, 7, 3, 1], ['sink', 5, 7], ['kcounter', 1, 10, 3, 1], ['plant', 0, 13], ['clock', 3, 0, 1, 1],
+      ['fridge', 0, 7], ['stove', 1, 7], ['sink', 2, 7], ['kcounter', 4, 7, 2, 1], ['kcounter', 1, 10, 3, 1], ['plant', 0, 13], ['clock', 3, 0, 1, 1],
       // comedor
       ['table', 8, 8, 2, 2], ['chair', 7, 8], ['chair', 7, 9], ['chair', 10, 8], ['chair', 10, 9], ['plant', 7, 13],
       // living
-      ['tv', 14, 7, 3, 1], ['sofa', 13, 10, 4, 1, { c: '#8878c8' }], ['sofa', 18, 8, 1, 1, { c: '#e0a060' }], ['rug', 13, 8, 4, 2, { c: '#e078a0' }], ['bookshelf', 21, 7], ['plant', 17, 13],
+      ['tv', 15, 7, 2, 1], ['sofa', 14, 10, 4, 1, { c: '#8878c8' }], ['sofa', 12, 8, 1, 1, { c: '#e0a060' }], ['rug', 14, 8, 4, 2, { c: '#e078a0' }], ['bookshelf', 21, 7], ['plant', 17, 13],
       // baño de visitas
       ['toilet', 21, 13], ['bsink', 19, 13],
     ] });

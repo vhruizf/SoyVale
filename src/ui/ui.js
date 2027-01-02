@@ -119,20 +119,33 @@ export function renderPortrait(t) {
 }
 
 /* ---------- Diálogo ---------- */
-export function hideDlg() { $('dlg').hidden = true; $('dname').hidden = true; $('por').hidden = true; speak.who = null; }
+// Diálogos: se muestran de a uno. Si llega otro mientras hay uno abierto, espera su turno
+// (antes el segundo tapaba al primero y el primero quedaba "abierto" invisible: se escondían los controles y el juego quedaba trabado).
+let sayQ = Promise.resolve(), sayOn = null;
+export function hideDlg(force) { if (sayOn && !force) return; $('dlg').hidden = true; $('dname').hidden = true; $('por').hidden = true; speak.who = null; }
 export function say(name, text, keep = false) {
   if (Array.isArray(text)) { let p = Promise.resolve(); text.forEach((t, i) => { p = p.then(() => say(name, t, keep && i === text.length - 1)); }); return p; }
   text = String(text);
-  return new Promise(res => {
+  const run = () => new Promise(res => {
     const d = $('dlg'), tx = $('dtx'), nm = $('dname'), ar = $('darr');
     d.hidden = false; d.className = 'box'; nm.hidden = !name; nm.textContent = name || ''; nm.style.background = nameColor(name) || '#7a4fd0'; tx.textContent = ''; ar.hidden = true;
     setSpeaker(name); speak.typing = true;
-    let i = 0, fin = false, iv;
-    const finish = () => { if (fin) return; fin = true; speak.typing = false; clearInterval(iv); tx.textContent = text; if (keep) { popH(h); d.onclick = null; res(); } else ar.hidden = false; };
-    const h = b => { if (b !== 'a' && b !== 'b') return; if (!fin) { finish(); return; } popH(h); d.onclick = null; hideDlg(); sfx('sel'); res(); };
+    let i = 0, fin = false, iv, ended = false;
+    const end = hide => { if (ended) return; ended = true; popH(h); d.onclick = null; if (sayOn === me) sayOn = null; if (hide) hideDlg(true); res(); };
+    const finish = () => { if (fin) return; fin = true; speak.typing = false; clearInterval(iv); tx.textContent = text; if (keep) end(false); else ar.hidden = false; };
+    const h = b => { if (b !== 'a' && b !== 'b') return; if (!fin) { finish(); return; } sfx('sel'); end(true); };
+    const me = { h, kill: () => { clearInterval(iv); speak.typing = false; end(false); } }; h.dlg = me; sayOn = me;
     pushH(h); d.onclick = () => h('a');
     iv = setInterval(() => { i++; tx.textContent = text.slice(0, i); if (i % 3 === 0 && text[i - 1] !== ' ') sfx('blip'); if (i >= text.length) finish(); }, 20);
   });
+  const p = sayQ.then(run); sayQ = p.catch(() => { }); return p;
+}
+// Red de seguridad (se llama en cada cuadro): si quedó un diálogo "abierto" pero su caja no se ve, se cierra solo.
+let ghostT = 0;
+export function uiWatch(now) {
+  const ghost = H.find(f => f.dlg) && $('dlg').hidden;
+  if (!ghost) { ghostT = 0; return; }
+  if (!ghostT) ghostT = now; else if (now - ghostT > 1200) { ghostT = 0; for (const f of H.filter(f => f.dlg)) f.dlg.kill(); }
 }
 export function choose(items, o = {}) {
   return new Promise(res => {
@@ -152,7 +165,7 @@ export function choose(items, o = {}) {
     pushH(h); render();
   });
 }
-export async function ask(name, text, opts) { await say(name, text, true); const i = await choose(opts, { cancel: opts.length - 1 }); hideDlg(); return i; }
+export async function ask(name, text, opts) { await say(name, text, true); const c = choose(opts, { cancel: opts.length - 1 }); sayQ = sayQ.then(() => c).catch(() => { }); const i = await c; hideDlg(); return i; } // otro diálogo espera a que se responda la pregunta
 export function panel(html, onBuild) {
   return new Promise(res => {
     const p = el('div', 'box panel', app()); p.innerHTML = '<span class="x">✕ Cerrar</span>' + html;

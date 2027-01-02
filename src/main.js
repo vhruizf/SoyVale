@@ -7,7 +7,7 @@ import { S, setS, DEF, loadSlot, writeSave, nightLevel, currentProfile, slotInfo
 import { audioInit, suspendAudio, playMusic, setVolume } from './core/audio.js';
 import { buildAll, MAPS } from './world/maps.js';
 import { initEngine, setWorld, frame, E } from './render/engine.js';
-import { setPortraitResolver, setNameColor, renderPortrait, H, toast } from './ui/ui.js';
+import { setPortraitResolver, setNameColor, renderPortrait, H, toast, uiWatch } from './ui/ui.js';
 import { loginScreen, slotScreen, charScreen, hideScreens } from './ui/screens.js';
 import { setupTouch, setPressHandler, axis, IN, applyCtl, setupView, viewTick, VIEW } from './game/input.js';
 import { W, updatePlayer, updateNPCs, updateTraffic } from './game/sim.js';
@@ -52,7 +52,7 @@ function loop(now) {
     title.x = 44 + Math.sin(t * .05) * 22; title.z = 32 + Math.cos(t * .04) * 14; updateTraffic(dt); W.t += dt; W.frame++;
     frame(dt, t, title, 17.6, 0, { snap: 1 });
   }
-  const uo = H.length > 0; if (uo !== document.body.classList.contains('ui-open')) document.body.classList.toggle('ui-open', uo);
+  uiWatch(now); const uo = H.length > 0; if (uo !== document.body.classList.contains('ui-open')) document.body.classList.toggle('ui-open', uo);
   renderPortrait(now);
   requestAnimationFrame(loop);
 }
